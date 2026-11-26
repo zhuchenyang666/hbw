@@ -1,0 +1,29 @@
+# IDE
+.idea/
+.vs/
+.vscode/
+CMakeUserPresets.json
+
+# 构建目录
+out/
+build/
+cmake-build-*/
+
+# 编译产物
+*.exe
+*.dll
+*.lib
+*.a
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+
+# 日志、运行配置和制卡数据
+*.log
+hbLog.txt
+hsm.ini
+pboc.txt
+KeyVault/
+*.p
