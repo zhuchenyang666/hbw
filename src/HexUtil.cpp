@@ -18,11 +18,9 @@ size_t HexUtil_HexToBytes(uint8_t *oBytes, const char *iHex, size_t iHexSize) {
     int32_t high = -1;
     // 正向读取并压缩，写入位置不会超过已读取位置，支持同一缓冲区原地转换。
     for (size_t i = 0; i < iHexSize; ++i) {
-        if (iHex[i] == ' ')
-            continue;
+        if (iHex[i] == ' ') continue;
         int32_t value = hexValue(iHex[i]);
-        if (value < 0)
-            break;
+        if (value < 0) break;
         if (high < 0) {
             high = value;
         } else {
@@ -48,18 +46,18 @@ size_t HexUtil_BytesToHex(char *oHex, const uint8_t *iBytes, size_t iBytesSize) 
 }
 
 namespace HexUtil {
-std::vector<uint8_t> HexToBytes(const std::string &iHex) {
-    std::vector<uint8_t> bytes{};
-    bytes.resize((iHex.size() + 1) / 2);
-    bytes.resize(HexUtil_HexToBytes(bytes.data(), iHex.data(), iHex.size()));
-    return bytes;
-}
+    std::vector<uint8_t> HexToBytes(const std::string &iHex) {
+        std::vector<uint8_t> bytes{};
+        bytes.resize((iHex.size() + 1) / 2);
+        bytes.resize(HexUtil_HexToBytes(bytes.data(), iHex.data(), iHex.size()));
+        return bytes;
+    }
 
-std::string BytesToHex(const std::vector<uint8_t> &iBytes) {
-    std::string hex{};
-    hex.resize(iBytes.size() * 2 + 1);
-    HexUtil_BytesToHex(&hex[0], iBytes.data(), iBytes.size());
-    hex.pop_back();
-    return hex;
-}
+    std::string BytesToHex(const std::vector<uint8_t> &iBytes) {
+        std::string hex{};
+        hex.resize(iBytes.size() * 2 + 1);
+        HexUtil_BytesToHex(&hex[0], iBytes.data(), iBytes.size());
+        hex.pop_back();
+        return hex;
+    }
 } // namespace HexUtil

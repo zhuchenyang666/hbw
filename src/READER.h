@@ -5,8 +5,21 @@
 
 class CREADER {
 public:
+    //禁用栈区开辟
+    CREADER(const CREADER &) = delete;
+    CREADER(CREADER &&) = delete;
+    CREADER &operator=(const CREADER &) = delete;
+    CREADER &operator=(CREADER &&) = delete;
+
+    // 返回静态存储区中的唯一实例，仅用于串行制卡。
+    static CREADER &Instance();
+    // 每次制卡前在原地址重新构造，恢复成员默认值。
+    void ResetData();
+
     bool InitTag(uint8_t *pTemp1, uint8_t *pBuffer);
+
     bool bGetTag(uint8_t *pbDataBuf, uint32_t dwDataLen);
+
     int32_t bApp01(uint8_t *pbData, uint16_t wLen);
     bool bApp02(uint8_t *pbData, uint16_t wLen);
     bool bApp03(uint8_t *pbData, uint16_t wLen);
@@ -16,7 +29,9 @@ public:
     int32_t bApp07(uint8_t *pbData, uint16_t wLen);
 
     uint32_t dwChangeKey_JAVA(uint8_t bSafeLevel);
+
     uint32_t dwAuthention_KMU(uint8_t bSafeLevel);
+
     // FM_JAVA_1280
     // uint32_t dwInstall_FM(uint8_t bSafeLevel);
     // uint32_t dwInstall_FM9318(uint8_t bSafeLevel);
@@ -32,6 +47,7 @@ public:
 
     uint32_t dwGetCardData_JN(char *szCard_Data, int32_t nBlockLen, uint8_t pData1[10000], uint8_t pData2[10000], uint8_t pData3[10000], uint8_t pData4[10000],
                               uint8_t pData5[10000], uint8_t pData6[10000], uint8_t pData7[10000]);
+
     bool bGetTag_ZY1(uint8_t *pbDataBuf, uint32_t dwDataLen);
     bool bGetTag_ZY2(uint8_t *pbDataBuf, uint32_t dwDataLen);
     bool bGetTag_ZY3(uint8_t *pbDataBuf, uint32_t dwDataLen);
@@ -40,43 +56,57 @@ public:
     bool bGetTag_ZY6(uint8_t *pbDataBuf, uint32_t dwDataLen);
     bool bGetTag_ZY7(uint8_t *pbDataBuf, uint32_t dwDataLen);
 
-    //	uint32_t dwInstall_HD_V168(uint8_t bSafeLevel);
-
+    //uint32_t dwInstall_HD_V168(uint8_t bSafeLevel);
     uint32_t dwGetDGI_HD();
     uint32_t dwInitFile_HD();
-    //	uint32_t dwInitDC_HD();
+    //uint32_t dwInitDC_HD();
     uint32_t dwStroeDataSecure(const char *DGI);
     uint32_t dwAuthention_HD();
-    //	uint32_t dwGetSecureDGI_HD();
-
+    //uint32_t dwGetSecureDGI_HD();
     // HBJAVA
 
     uint32_t dwLastStroeData(const char *DGI);
+
     uint32_t dwStroeData(const char *DGI);
+
     bool bGetDGI();
-    uint32_t dwAPDU(char *pbCmd, char *pbResp, size_t respSize);
+
+    uint32_t dwAPDU(const char *pbCmd, char *pbResp, size_t respSize);
+
     uint32_t CardCommand(const char *pbCmd, char *pbResp, size_t respSize);
 
     uint32_t dwGetSecureDGI();
+
     uint32_t dwInitDC(uint8_t bSafeLevel);
+
     uint32_t dwInitQC(uint8_t bSafeLevel);
 
     uint32_t dwSecureStroeData(char *DGI);
+
     uint32_t dwInitEC(uint8_t bSafeLevel);
+
     uint32_t dwAuthention(uint8_t bSafeLevel);
+
     uint32_t dwInstall(uint8_t bSafeLevel);
+
     uint32_t dwGetEcashVersion();
+
     uint32_t dwSetCPLC(uint8_t bSafeLevel, char *bcplc);
+
     //	uint32_t dwSetCPLC_GMJS(uint8_t bSafeLevel, char *bcplc);
     uint32_t dwPutKey(uint8_t bSafeLevel);
+
     // HD-V175-1
     //	uint32_t dwInstall_HD175_JAVA(uint8_t bSafeLevel);
     //	uint32_t dwInstall_HDV209_JAVA(uint8_t bSafeLevel);
     uint32_t dwInitDC_HD175_JAVA(uint8_t bSafeLevel);
 
     uint32_t dwInstall_HD01Plus293_JAVA(uint8_t bSafeLevel);
+
     uint32_t dwInstall_HDV0198_JAVA(uint8_t bSafeLevel);
+
     uint32_t dwInstall_PRO_V33B0(uint8_t bSafeLevel);
+
     uint32_t dwInstall_HDV3250_JAVA(uint8_t bSafeLevel);
 
     //	uint32_t dwInstall_GMJS(uint8_t bSafeLevel);
@@ -85,6 +115,7 @@ public:
 
     // FM
     uint32_t dwInstall_FM1280_JAVA(uint8_t bSafeLevel);
+
     uint32_t dwInitDC_FM_JAVA(uint8_t bSafeLevel);
 
     // 大唐
@@ -93,32 +124,33 @@ public:
     uint32_t dwInitEC_DTJAVA(uint8_t bSafeLevel);
     uint32_t dwInitQC_DTJAVA(uint8_t bSafeLevel);
     uint32_t dwInitDC_DT(uint8_t bSafeLevel);
-
     //	uint32_t dwInstallHH(uint8_t bSafeLevel);
     //	uint32_t dwInitDC_HH(uint8_t bSafeLevel);
     //	uint32_t bGetSecureDGI_HH();
 
     // THD88
     uint32_t dwInstall_THDJAVA(uint8_t bSafeLevel);
+
     uint32_t dwInstall_THD_E304_JAVA(uint8_t bSafeLevel);
+
     uint32_t dwInitDC_THDJAVA(uint8_t bSafeLevel);
 
     uint32_t dwInstall_THD89JAVA(uint8_t bSafeLevel);
+
     uint32_t dwInitDC_THD89JAVA(uint8_t bSafeLevel);
 
     uint32_t dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuffer);
 
-    CREADER();
-    virtual ~CREADER();
+
     char szAID[512]{};
-    WRITELOGTYPE fnWriteLogType;
-    WRITECARDTYPE fnCardCommand;
+    WRITELOGTYPE fnWriteLogType{};
+    WRITECARDTYPE fnCardCommand{};
     CHSMInterface m_hsm;
     char cWorkData[128]{};
     char szHsmFile[1054]{};
     char szAppName[512] = "server";
     char szKeyName[512] = "ConnectType";
-    char szHsmName[512] = "\\hsm.ini";
+    char szHsmName[512] = "hsm.ini";
 
     int32_t iConnectType{0};
     int32_t iSockId{0};
@@ -129,15 +161,15 @@ public:
     char szMacCipher[512]{};
     char szDekCipher[512]{};
     uint8_t pbKmc[512] = "404142434445464748494A4B4C4D4E4F";
-    uint8_t pbCardKeyEnc[512];
-    uint8_t pbCardKeyMac[512];
-    uint8_t pbCardKeyDek[512];
-    uint8_t pbCardKeyEncSk[512];
-    uint8_t pbCardKeyMacSk[512];
-    uint8_t pbCardKeyDekSk[512];
+    uint8_t pbCardKeyEnc[512]{};
+    uint8_t pbCardKeyMac[512]{};
+    uint8_t pbCardKeyDek[512]{};
+    uint8_t pbCardKeyEncSk[512]{};
+    uint8_t pbCardKeyMacSk[512]{};
+    uint8_t pbCardKeyDekSk[512]{};
     char TagDF4D[512]{};
-    char ECTag94[512];
-    char DGIq0101[512];
+    char ECTag94[512]{};
+    char DGIq0101[512]{};
     uint16_t P1P2{0};
     uint8_t bSafe{0};
     uint8_t bAlgSCP{0};
@@ -148,11 +180,11 @@ public:
     int32_t iChipType{0};
     uint8_t bVersion{0};
     char szISD[512] = "A000000003000000";
-    uint8_t m_pbAID[5][512];
+    uint8_t m_pbAID[5][512]{};
     int32_t m_nDGINum{0};
     int32_t m_nChannelHandle{0};
 
-    uint8_t pbCardMainKey[20];
+    uint8_t pbCardMainKey[20]{};
 
     char EMV_PIN_Value[20]{};
     char EMV_PIN_TryLimit[5]{};
@@ -214,9 +246,9 @@ public:
     char TagBF0C[512] = "BF0C059F4D020B0A";
     char Tag82[512] = "82";
     char ECTag82[512] = "82";
-    char QTag82[512];
-    char DCTag94[512];
-    char QTag94[512];
+    char QTag82[512]{};
+    char DCTag94[512]{};
+    char QTag94[512]{};
     char MSDTag82[512] = "82020080";
     char MSDTag94[512] = "940408010100";
     char Tag9F10[512] = "9F10";
@@ -250,21 +282,21 @@ public:
     char Tag9F36[20]{};
     char TagDF4F[512]{};
     char Tag9F4D[512]{};
-    char EMV_UDK[40];
-    char EMV_UDK_mac[40];
-    char EMV_UDK_enc[40];
-    char EMV_CKV[40];
+    char EMV_UDK[40]{};
+    char EMV_UDK_mac[40]{};
+    char EMV_UDK_enc[40]{};
+    char EMV_CKV[40]{};
     char CARD_KEY[40]{};
     char CARD_KEY_EXApp[40]{};
     char EMV_CKV_EXApp[40]{};
 
-    char ICC_RSA_P[512];
-    char ICC_RSA_Q[512];
-    char ICC_RSA_dp[512];
-    char ICC_RSA_dq[512];
-    char ICC_RSA_Qinv[512];
-    char ICC_RSA_D[512];
-    char ICC_RSA_N[512];
+    char ICC_RSA_P[512]{};
+    char ICC_RSA_Q[512]{};
+    char ICC_RSA_dp[512]{};
+    char ICC_RSA_dq[512]{};
+    char ICC_RSA_Qinv[512]{};
+    char ICC_RSA_D[512]{};
+    char ICC_RSA_N[512]{};
 
     char Tag802013[512]{};
     char Tag802014[512]{};
@@ -296,7 +328,7 @@ public:
     char DGI9102[512]{};
     char DGI9200[512]{};
     char DGI9203[512]{};
-    char DGI9206[512];
+    char DGI9206[512]{};
     char DGI9207[512]{};
     char DGI9103[512]{};
     char DGIec9102[512]{};
@@ -317,9 +349,9 @@ public:
 
     char DGI0302[582]{};
 
-    char DGIEFAA[582];
-    char DGIEFBB[582];
-    char DGIEFCC[582];
+    char DGIEFAA[582]{};
+    char DGIEFBB[582]{};
+    char DGIEFCC[582]{};
 
     char DGI0303[1024]{};
     char DGI0304[1024]{};
@@ -337,8 +369,8 @@ public:
     char DGI0507[1024]{};
     char DGI0208[1024]{};
     char DGI0D01[1024]{};
-    char DGI0D012[512];
-    char DGI0D013[512];
+    char DGI0D012[512]{};
+    char DGI0D013[512]{};
     char DGI0E01[512]{};
     char DGI0501[512]{};
     char DGI0502[512]{};
@@ -346,7 +378,7 @@ public:
     char DGI0504[512]{};
     char DGI0505[512]{};
     char DGI0506[512]{};
-    char DGI0601[512];
+    char DGI0601[512]{};
     char DGI8010[512]{};
     char DGI8000[512] = "8000";
     char DGI8201[512] = "8201";
@@ -356,8 +388,8 @@ public:
     char DGI8205[512] = "8205";
     char DGI9000[512]{};
     char DGI9010[512]{};
-    char DGI8101[512];
-    char DGI8103[512];
+    char DGI8101[512]{};
+    char DGI8103[512]{};
     char DGIA001[512]{};
     char DGI8020[512]{};
     char DGI9020[512]{};
@@ -375,26 +407,26 @@ public:
     char DGI9209[1024]{};
 
     // 国密算法数据
-    char DCTagS94[512];
-    char ECTagS94[512];
-    char QTagS94[512];
-    char TagS9F10[512];
-    char QTagS9F10[512];
-    char TagS8F[512];
-    char TagS90[1024];
-    char DCTagS9F46[1024];
-    char ECTagS9F46[1024];
+    char DCTagS94[512]{};
+    char ECTagS94[512]{};
+    char QTagS94[512]{};
+    char TagS9F10[512]{};
+    char QTagS9F10[512]{};
+    char TagS8F[512]{};
+    char TagS90[1024]{};
+    char DCTagS9F46[1024]{};
+    char ECTagS9F46[1024]{};
     char QTagS9F46[1024]{};
     char QTag9F46[1024]{};
     //	char	QTagS93[1024];
     //	char	QTag93[1024];
-    char SEF18[1024];
+    char SEF18[1024]{};
 
-    char SEF02[1024];
-    char SEF04[1024];
-    char SEF08[512];
-    char SEF06[512];
-    char SEF10[512];
+    char SEF02[1024]{};
+    char SEF04[1024]{};
+    char SEF08[512]{};
+    char SEF06[512]{};
+    char SEF10[512]{};
     char SEF19[512]{};
     char SEF20[512]{};
     char SEF21[512]{};
@@ -419,11 +451,11 @@ public:
     uint8_t pbMkenc[512] = "404142434445464748494A4B4C4D4E4F";
     uint8_t pbMkmac[512] = "404142434445464748494A4B4C4D4E4F";
     uint8_t pbMkdek[512] = "404142434445464748494A4B4C4D4E4F";
-    char szInstitutionID[6];
-    char szProductID[8];
-    char szDateID[9];
-    int32_t nTag57Type;
-    int32_t nDataLenIn, nDataLenOut;
+    char szInstitutionID[6]{};
+    char szProductID[8]{};
+    char szDateID[9]{};
+    int32_t nTag57Type{};
+    int32_t nDataLenIn{0}, nDataLenOut{0};
     int32_t nPubModulus{0};
     char cModuleName[512]{};
     char DCTag9F38[512]{};
@@ -431,4 +463,9 @@ public:
     //	char	ECTag93[512];
     int32_t nKeyCls{1};
     int32_t nKeyIdx{0x21}; // 中行生产密钥索引为0x21
+private:
+    // 仅允许独立基准测试创建栈对象，不开放生产代码的构造入口。
+    friend struct ReaderBenchmarkAccess;
+    CREADER();
+    virtual ~CREADER();
 };

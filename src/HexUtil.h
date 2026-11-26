@@ -30,7 +30,7 @@ size_t HexUtil_BytesToHex(char *oHex, const uint8_t *iBytes, size_t iBytesSize);
 
 //------------------------------------------CPP--------------------------------------------//
 namespace HexUtil {
-std::vector<uint8_t> HexToBytes(const std::string &iHex);
+    std::vector<uint8_t> HexToBytes(const std::string &iHex);
 
-std::string BytesToHex(const std::vector<uint8_t> &iBytes);
+    std::string BytesToHex(const std::vector<uint8_t> &iBytes);
 } // namespace HexUtil

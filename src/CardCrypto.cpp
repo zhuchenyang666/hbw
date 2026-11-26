@@ -12,11 +12,11 @@ HMODULE GetCurrentModule() {
     return module;
 }
 
-void asc_hex_u(uint8_t *asc, uint8_t *hex, uint32_t length) {
+void asc_hex_u(const uint8_t *asc, uint8_t *hex, uint32_t length) {
     HexUtil_HexToBytes(hex, reinterpret_cast<const char *>(asc), static_cast<size_t>(length) * 2);
 }
 
-void hex_asc_u(uint8_t *hex, uint8_t *asc, uint32_t length) {
+void hex_asc_u(const uint8_t *hex, uint8_t *asc, uint32_t length) {
     HexUtil_BytesToHex(reinterpret_cast<char *>(asc), hex, length);
 }
 

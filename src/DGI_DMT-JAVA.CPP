@@ -88,6 +88,7 @@ uint32_t CREADER::dwInstall_DT(uint8_t bSafeLevel) {
 
     return dwRet;
 }
+
 uint32_t CREADER::dwInstall_DT_SB(uint8_t bSafeLevel) {
     uint32_t dwRet = 0;
     uint32_t dwTempLen = 0;
@@ -172,6 +173,7 @@ uint32_t CREADER::dwInstall_DT_SB(uint8_t bSafeLevel) {
 
     return dwRet;
 }
+
 uint32_t CREADER::dwInitEC_DTJAVA(uint8_t bSafeLevel) {
     uint32_t dwRet = 0;
 

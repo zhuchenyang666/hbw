@@ -23,12 +23,13 @@
  */
 
 extern "C" {
-    MAKECARD_EXPORT int32_t __stdcall MakeCard_Run(
-        char *cWorkData, int32_t nChannelID,
-        WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog,
-        uint8_t *pData, uint8_t *pDataRFU,
-        uint8_t *pDataRecv, char *cErrTxt
-    );
+MAKECARD_EXPORT int32_t __stdcall MakeCard_Run(
+    const char *cWorkData, int32_t nChannelID,
+    WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog,
+    const char *pData, const char *pDataRFU,
+    char *pDataRecv, char *cErrTxt
+);
 
-    MAKECARD_EXPORT int32_t __stdcall MakeCard_Run_New(WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog, uint8_t *pData, char *cErrTxt);
+//不连加密机
+MAKECARD_EXPORT int32_t __stdcall MakeCard_Run_Local(WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog, const char *pData, char *cErrTxt);
 }
