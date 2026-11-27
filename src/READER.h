@@ -150,7 +150,7 @@ public:
     char szHsmFile[1054]{};
     char szAppName[512] = "server";
     char szKeyName[512] = "ConnectType";
-    char szHsmName[512] = "hsm.ini";
+    char szHsmName[512] = "\\hsm.ini";
 
     int32_t iConnectType{0};
     int32_t iSockId{0};

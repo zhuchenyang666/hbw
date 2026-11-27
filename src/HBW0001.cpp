@@ -59,30 +59,30 @@ static int32_t __stdcall MakeCard_PersonalIC(CREADER &Card, const char *pData, c
     pData = ptempdata_asc;
 
     // 获取卡片个人化数据
-    dwRet = Card.dwGetCardData_JN((char *) pData, nDataLen, pData1, pData2, pData3, pData4, pData5, pData6, pData7);
+    dwRet = Card.dwGetCardData_JN((char *)pData, nDataLen, pData1, pData2, pData3, pData4, pData5, pData6, pData7);
     if (dwRet != 0)
         return dwRet;
 
     // 借记应用
-    Card.bGetTag_ZY1(pData1, strlen((char *) pData1));
+    Card.bGetTag_ZY1(pData1, strlen((char *)pData1));
 
     // 电子现金
-    Card.bGetTag_ZY2(pData2, strlen((char *) pData2));
+    Card.bGetTag_ZY2(pData2, strlen((char *)pData2));
 
     // 非接应用
-    Card.bGetTag_ZY3(pData3, strlen((char *) pData3));
+    Card.bGetTag_ZY3(pData3, strlen((char *)pData3));
 
     // 国密借记应用
-    Card.bGetTag_ZY4(pData4, strlen((char *) pData4));
+    Card.bGetTag_ZY4(pData4, strlen((char *)pData4));
 
     // 国密电子现金
-    Card.bGetTag_ZY5(pData5, strlen((char *) pData5));
+    Card.bGetTag_ZY5(pData5, strlen((char *)pData5));
 
     // 国密非接触应用
-    Card.bGetTag_ZY6(pData6, strlen((char *) pData6));
+    Card.bGetTag_ZY6(pData6, strlen((char *)pData6));
 
     // 小额支付扩展应用
-    Card.bGetTag_ZY7(pData7, strlen((char *) pData7));
+    Card.bGetTag_ZY7(pData7, strlen((char *)pData7));
 
     Card.bGetDGI();
 
@@ -313,7 +313,7 @@ int32_t __stdcall MakeCard_Run(
     Card.fnWriteLogType = pWriteLog;
     Card.m_hsm.fnWriteLogType = pWriteLog;
 
-    // 回调函数句柄或读卡器端口
+    // 读写器句柄
     Card.m_nChannelHandle = nChannelID;
     Card.m_hsm.m_nChannelHandle = nChannelID;
 
