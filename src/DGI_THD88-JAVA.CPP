@@ -16,13 +16,11 @@ uint32_t CREADER::dwInstall_THDJAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_THDJAVA:");
+    cModuleName = "dwInstall_THDJAVA:";
     sprintf_s(cErrTxt, sizeof(cErrTxt), "dwInstall_THDJAVA");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
-    // 	hex_asc_u(&m_pbAID[0][1], (uint8_t*)szAID, m_pbAID[0][0]);
     // 	strcpy_s(Tag4F, sizeof(Tag4F), "4F");
-    // 	hex_asc_u(&m_pbAID[0][0], (uint8_t*)Tag4F + 2, m_pbAID[0][0] + 1);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
@@ -103,13 +101,11 @@ uint32_t CREADER::dwInstall_THD_E304_JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_THD_E304_JAVA:");
+    cModuleName = "dwInstall_THD_E304_JAVA:";
     sprintf_s(cErrTxt, sizeof(cErrTxt), "dwInstall_THD_E304_JAVA");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
-    // 	hex_asc_u(&m_pbAID[0][1], (uint8_t*)szAID, m_pbAID[0][0]);
     // 	strcpy_s(Tag4F, sizeof(Tag4F), "4F");
-    // 	hex_asc_u(&m_pbAID[0][0], (uint8_t*)Tag4F + 2, m_pbAID[0][0] + 1);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
@@ -190,13 +186,11 @@ uint32_t CREADER::dwInstall_THD89JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_THDJAVA:");
+    cModuleName = "dwInstall_THDJAVA:";
     sprintf_s(cErrTxt, sizeof(cErrTxt), "dwInstall_THDJAVA");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
-    // 	hex_asc_u(&m_pbAID[0][1], (uint8_t*)szAID, m_pbAID[0][0]);
     // 	strcpy_s(Tag4F, sizeof(Tag4F), "4F");
-    // 	hex_asc_u(&m_pbAID[0][0], (uint8_t*)Tag4F + 2, m_pbAID[0][0] + 1);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
@@ -308,7 +302,7 @@ uint32_t CREADER::dwInitDC_THDJAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[512];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitDC_THDJAVA:");
+    cModuleName = "dwInitDC_THDJAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC_THDJAVA");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -622,7 +616,7 @@ uint32_t CREADER::dwInitDC_THD89JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[512];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitDC_THD89JAVA:");
+    cModuleName = "dwInitDC_THD89JAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC_THD89JAVA");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -926,64 +920,50 @@ uint32_t CREADER::dwInitDC_THD89JAVA(uint8_t bSafeLevel) {
 // 	char     cModuleName[1024] {};
 //
 //
-// 	strcpy_s(cModuleName, sizeof(cModuleName),"bGetSecureDGI_HD:");
+// 	cModuleName = "bGetSecureDGI_HD:";
 // 	sprintf_s(cErrTxt, sizeof(cErrTxt),"%s","bGetSecureDGI_HD");
 // 	fnWriteLogType(m_nChannelHandle,1,cModuleName,0,cErrTxt,cErrInfo);
 //
 // 	//国密算法SM
 // 	bSendBufLen = 0x20;
-// 	asc_hex_u((uint8_t*)SEF02, pbSendBuf, bSendBufLen);
 // 	memcpy(pbSendBuf+bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 // 	bSendBufLen = bSendBufLen +8;
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
 // 	strcat_s(DGI8100, sizeof(DGI8100),"8100");
 // 	sprintf_s(DGI8100+4, sizeof(DGI8100) - 4, "%02x", bSendBufLen);
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8100+6, bSendBufLen);
 //
-// 	asc_hex_u((uint8_t*)SEF04, pbSendBuf, 16);
 // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp,(char*)pbSendBuf); //国密算法
 //
-// 	asc_hex_u((uint8_t*)SEF08, pbSendBuf+16, 16);
 // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp+3,(char*)pbSendBuf+16);
 //
-// 	asc_hex_u((uint8_t*)SEF06, pbSendBuf+32, 16);
 // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp+6,(char*)pbSendBuf+32);
 //
 // 	char GM_CKV[40]={0};
-// 	hex_asc_u(pbTemp, (uint8_t*)GM_CKV, 9);
 //
 // 	DGI(DGI9030, sizeof(DGI9030), "9030",  "%s", GM_CKV);
 //
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 48, pbRecvBuf);
 // 	strcat_s(DGI8030, sizeof(DGI8030), "803030");
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8030+6, 48);
 //
 //
 // 	memset(pbTemp,0,sizeof(pbTemp));
-// 	asc_hex_u((uint8_t*)EMV_UDK, pbSendBuf, 16);
-// 	asc_hex_u((uint8_t*)EMV_UDK_mac, pbSendBuf+16, 16);
-// 	asc_hex_u((uint8_t*)EMV_UDK_enc, pbSendBuf+32, 16);
 //
 // 	TriDesEncrypt(pbSendBuf, pbInit, 8, pbTemp);
 // 	memset(pbInit, 0, 10);
 // 	TriDesEncrypt(&pbSendBuf[16], pbInit, 8, &pbTemp[3]);
 // 	memset(pbInit, 0, 10);
 // 	TriDesEncrypt(&pbSendBuf[32], pbInit, 8, &pbTemp[6]);
-// 	hex_asc_u(pbTemp, (uint8_t*)EMV_CKV, 9);
 //
 // 	memset(DGI9000,0,sizeof(DGI9000));
 // 	DGI(DGI9000, sizeof(DGI9000), "9000",  "%s", EMV_CKV);
 //
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 48, pbRecvBuf);
 // 	strcat_s(DGI8000, sizeof(DGI8000), "30");
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8000+6, 48);
 //
 // 	if (strlen(EMV_PIN_Value) > 6)
 // 	{
-// 		asc_hex_u((uint8_t*)EMV_PIN_Value, pbSendBuf, 8);
 // 		TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 8, pbRecvBuf);
 // 		strcat_s(DGI8010, sizeof(DGI8010), "08");
-// 		hex_asc_u(pbRecvBuf, (uint8_t*)DGI8010+6, 8);
 // 		if (strlen(EMV_PIN_TryLimit) > 0)
 // 		{
 // 			strcpy_s(DGI9010, sizeof(DGI9010), "901002");
@@ -999,54 +979,40 @@ uint32_t CREADER::dwInitDC_THD89JAVA(uint8_t bSafeLevel) {
 //
 //
 // 	bSendBufLen = strlen(ICC_RSA_Qinv)/2;
-// 	asc_hex_u((uint8_t*)ICC_RSA_Qinv, pbSendBuf, bSendBufLen);
 // //	memcpy(pbSendBuf+bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
 // 	sprintf_s(DGI8201+4, sizeof(DGI8201) - 4, "%02x", bSendBufLen);
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8201+6, bSendBufLen);
 //
 // 	bSendBufLen = strlen(ICC_RSA_dq)/2;
-// 	asc_hex_u((uint8_t*)ICC_RSA_dq, pbSendBuf, bSendBufLen);
 // //	memcpy(pbSendBuf+bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
 // 	sprintf_s(DGI8202+4, sizeof(DGI8202) - 4, "%02x", bSendBufLen);
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8202+6, bSendBufLen);
 //
 // 	bSendBufLen = strlen(ICC_RSA_dp)/2;
-// 	asc_hex_u((uint8_t*)ICC_RSA_dp, pbSendBuf, bSendBufLen);
 // //	memcpy(pbSendBuf+bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
 // 	sprintf_s(DGI8203+4, sizeof(DGI8203) - 4, "%02x", bSendBufLen);
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8203+6, bSendBufLen);
 //
 // 	bSendBufLen = strlen(ICC_RSA_Q)/2;
-// 	asc_hex_u((uint8_t*)ICC_RSA_Q, pbSendBuf, bSendBufLen);
 // //	memcpy(pbSendBuf+bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
 // 	sprintf_s(DGI8204+4, sizeof(DGI8204) - 4, "%02x", bSendBufLen);
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8204+6, bSendBufLen);
 //
 // 	bSendBufLen = strlen(ICC_RSA_P)/2;
-// 	asc_hex_u((uint8_t*)ICC_RSA_P, pbSendBuf, bSendBufLen);
 // //	memcpy(pbSendBuf+bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 // 	TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
 // 	sprintf_s(DGI8205+4, sizeof(DGI8205) - 4, "%02x", bSendBufLen);
-// 	hex_asc_u(pbRecvBuf, (uint8_t*)DGI8205+6, bSendBufLen);
 //
 // 	if (strlen(DGI8020)>6)
 // 	{
-// 		asc_hex_u((uint8_t*)szTranKey, pbKey, 16);
 // 		bSendBufLen = strlen(&DGI8020[6]) / 2;
-// 		asc_hex_u((uint8_t*)&DGI8020[6], pbTemp, bSendBufLen);
 // 		TriDesDecrypt(pbKey, pbTemp, bSendBufLen, pbTemp1);
 //
-// 		hex_asc_u(pbTemp1, (uint8_t*)szTemp, bSendBufLen);
 // 		sprintf_s(cErrTxt, sizeof(cErrTxt),"8020数据明文：%s",szTemp);
 // 		fnWriteLogType(m_nChannelHandle,DTATADEAL_LEVEL,cModuleName,0x8020,cErrTxt,cErrInfo);
 //
 // 		TriDesEncrypt(pbCardKeyDekSk, pbTemp1, bSendBufLen, pbRecvBuf);
 // 		sprintf_s(DGI8020+4, sizeof(DGI8020) - 4, "%02x", bSendBufLen);
-// 		hex_asc_u(pbRecvBuf, (uint8_t*)DGI8020+6, bSendBufLen);
 //
 //
 // 		for (int32_t i=0;i<bSendBufLen/16;i++)
@@ -1055,7 +1021,6 @@ uint32_t CREADER::dwInitDC_THD89JAVA(uint8_t bSafeLevel) {
 // 			TriDesEncrypt(&pbTemp1[16*i], pbInit, 8, &pbTemp[i*3]);
 // 		}
 //
-// 		hex_asc_u(pbTemp, (uint8_t*)EMV_CKV, bSendBufLen/16 * 3);
 // 		DGI(DGI9020, sizeof(DGI9020), "9020",  "%s", EMV_CKV);
 // 	}
 //

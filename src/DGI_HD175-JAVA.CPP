@@ -16,7 +16,7 @@ uint32_t CREADER::dwInstall_HD01Plus293_JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[512];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_HD01Plus293_JAVA:");
+    cModuleName = "dwInstall_HD01Plus293_JAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_HD01Plus293_JAVA", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -99,7 +99,7 @@ uint32_t CREADER::dwInstall_HDV0198_JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[512];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_HDV0198_JAVA:");
+    cModuleName = "dwInstall_HDV0198_JAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_HDV0198_JAVA");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -184,7 +184,7 @@ uint32_t CREADER::dwInstall_PRO_V33B0(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[512];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_PRO_V33B0:");
+    cModuleName = "dwInstall_PRO_V33B0:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_PRO_V33B0");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -267,7 +267,7 @@ uint32_t CREADER::dwInstall_HDV3250_JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_HD3250:");
+    cModuleName = "dwInstall_HD3250:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_HD3250");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -346,7 +346,7 @@ uint32_t CREADER::dwInitDC_HD175_JAVA(uint8_t bSafeLevel) {
     char cErrInfo[1024] = {0};
     char cErrTxt[1024] = {0};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitDC:");
+    cModuleName = "dwInitDC:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 

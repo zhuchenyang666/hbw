@@ -1,24 +1,23 @@
 #include <cstdint>
 #include <cstdio>
-// READER.cpp: implementation of the CREADER class.
 #include "READER.h"
 #include "CardCrypto.h"
+#include "HexUtil.h"
 #include "CDefineFile.h"
 #include "CCommFuntion.h"
 #include "symmetry/sm4.h"
-// Construction/Destruction
 
 CREADER::CREADER() {
-    asc_hex_u(pbMkenc, pbCardKeyEnc, 16);
-    asc_hex_u(pbMkmac, pbCardKeyMac, 16);
-    asc_hex_u(pbMkdek, pbCardKeyDek, 16);
+    HexUtil_HexToBytes(pbCardKeyEnc, pbMkenc, 32);
+    HexUtil_HexToBytes(pbCardKeyMac, pbMkmac, 32);
+    HexUtil_HexToBytes(pbCardKeyDek, pbMkdek, 32);
 
     if (GetModuleFileNameA(GetCurrentModule(), szHsmFile, sizeof(szHsmFile))) {
         *strrchr(szHsmFile, '\\') = '\0';
         strcat_s(szHsmFile, sizeof(szHsmFile), szHsmName);
     } else {
         char cErrTxt[64]{"获取当前制卡库路径失败！"};
-        char cModuleName[32]{"CREADER::CREADER():"};
+        const char *cModuleName = "CREADER::CREADER():";
         char cErrInfo[512]{};
         if (fnWriteLogType) fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
     }
@@ -56,7 +55,7 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
     char cOutData[1024]{};
 
     int32_t iInLen = 0x00;
-    int32_t iOutLen = 0x00;
+    uint32_t iOutLen = 0x00;
 
     uint32_t iRetCode = 0;
 
@@ -96,7 +95,7 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
         uint8_t icWrite[1024]{};
         uint32_t status = 0;
 
-        asc_hex_u(reinterpret_cast<const uint8_t *>(&cOutData[iOutLen - 4]), icWrite, 2);
+        HexUtil_HexToBytes(icWrite, (&cOutData[iOutLen - 4]), 4);
 
         cardStatus[0] = icWrite[1];
         cardStatus[1] = icWrite[0];
@@ -148,7 +147,7 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
     int32_t icmdlen = 0;
 
     if (bIsAuth) {
-        asc_hex_u((uint8_t *) pbCmd, pbSendBuf, strlen(pbCmd) / 2);
+        HexUtil_HexToBytes(pbSendBuf, pbCmd, strlen(pbCmd));
         pbSendBuf[0] |= 0x04;
         pbSendBuf[4] += 8;
         bSendBufLen = pbSendBuf[4] + 5;
@@ -161,13 +160,13 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
         memcpy(pbSendBuf + bSendBufLen - 8, pbInitVec, 8);
     } else {
         if (bSafe == 0) {
-            asc_hex_u((uint8_t *) pbCmd, pbSendBuf, strlen(pbCmd) / 2);
+            HexUtil_HexToBytes(pbSendBuf, pbCmd, strlen(pbCmd));
             icmdlen = pbSendBuf[4];
             bSendBufLen = pbSendBuf[4] + 5;
         }
 
         if ((bSafe & 0x1) == 1) {
-            asc_hex_u((uint8_t *) pbCmd, pbSendBuf, strlen(pbCmd) / 2);
+            HexUtil_HexToBytes(pbSendBuf, pbCmd, strlen(pbCmd));
             icmdlen = pbSendBuf[4];
             pbSendBuf[0] |= 0x04;
             pbSendBuf[4] += 8;
@@ -188,7 +187,7 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
             if (bAlgSCP == 1) {
                 pbSendBuf[0] = (uint8_t) dwTempLen;
 
-                asc_hex_u((uint8_t *) &pbCmd[10], pbSendBuf + 1, dwTempLen);
+                HexUtil_HexToBytes(pbSendBuf + 1, &pbCmd[10], dwTempLen * 2);
 
                 dwTempLen++;
                 if (dwTempLen % 8 != 0) {
@@ -196,7 +195,7 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
                     dwTempLen = dwTempLen + 8 - (dwTempLen % 8);
                 }
             } else {
-                asc_hex_u((uint8_t *) &pbCmd[10], pbSendBuf, dwTempLen);
+                HexUtil_HexToBytes(pbSendBuf, &pbCmd[10], dwTempLen * 2);
                 memcpy(pbSendBuf + dwTempLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8 - (dwTempLen % 8));
                 dwTempLen = dwTempLen + 8 - (dwTempLen % 8);
             }
@@ -213,7 +212,7 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
 
     dwTempLen = bSendBufLen;
     uint8_t tempapdu[1024]{};
-    hex_asc_u(pbSendBuf, tempapdu, dwTempLen);
+    HexUtil_BytesToHex((char *)tempapdu, pbSendBuf, dwTempLen);
 
     dwRet = CardCommand((char *) tempapdu, pbResp, respSize);
     return dwRet;
@@ -460,9 +459,7 @@ bool CREADER::bGetDGI() {
     DGI(DGI9020, sizeof(DGI9020), "9020", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag902013, Tag902014, Tag902015, Tag902016, Tag902017, Tag902018,
         Tag902019, Tag90201A, Tag90201B, Tag90201C, Tag90201D, Tag90201E);
 
-    // 	asc_hex_u((uint8_t*)CARD_KEY_EXApp, pbSendBuf, 16);
     // 	TriDesEncrypt(pbSendBuf, pbInit, 8, pbTemp);
-    // 	hex_asc_u(pbTemp, (uint8_t*)EMV_CKV_EXApp, 3);
     // 	DGI(DGI9020, sizeof(DGI9020), "9020", "%s%s%s%s%s%s%s%s%s%s%s%s",
     // EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp);
 
@@ -654,7 +651,7 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
     uint8_t pbInitZero[10]{};
     char szWrite[200]{};
 
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
     ErrLog(szTag, nullptr, 1);
 
     // B64 decode
@@ -668,7 +665,7 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
         memcpy(pbTemp, pbDataBuf, wLen);
         if ((memcmp(szTag, "EF", 2) == 0) || (memcmp(szTag, "9F1F", 4) == 0) || (memcmp(szTag, "0057", 4) == 0)) {
             if (iConnectType == 0) {
-                asc_hex_u((uint8_t *) szTranKey, pbKey, 16);
+                HexUtil_HexToBytes(pbKey, szTranKey, 32);
 
                 if (wLen > 0) // EF02为空
                 {
@@ -694,7 +691,7 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                     char data2[2048]{};
                     int32_t m_nDataLenOut;
 
-                    hex_asc_u((uint8_t *) pbTemp, (uint8_t *) data1, wLen);
+                    HexUtil_BytesToHex(data1, (uint8_t *) pbTemp, wLen);
                     strcpy_s(data2, sizeof(data2), data1);
                     _strupr_s(data2, sizeof(data2));
                     memset(data1, 0, sizeof(data1));
@@ -705,7 +702,7 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                     if (dwRet != 0) {
                         return 109;
                     }
-                    asc_hex_u((uint8_t *) data1, (uint8_t *) pbTemp1, m_nDataLenOut);
+                    HexUtil_HexToBytes((uint8_t *) pbTemp1, data1, m_nDataLenOut * 2);
                 }
             }
         }
@@ -716,30 +713,30 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                 nDataLenIn--;
                 nDataLenOut++;
             }
-            hex_asc_u(pbTemp1 + nDataLenOut, (uint8_t *) ICC_RSA_N, nDataLenIn);
+            HexUtil_BytesToHex(ICC_RSA_N, pbTemp1 + nDataLenOut, nDataLenIn);
             nDataLenOut += (nDataLenIn + 6);
             nDataLenIn = pbTemp1[nDataLenOut - 1];
             if ((nDataLenIn % 8) != 0) {
                 nDataLenIn--;
                 nDataLenOut++;
             }
-            hex_asc_u(pbTemp1 + nDataLenOut, (uint8_t *) ICC_RSA_D, nDataLenIn);
+            HexUtil_BytesToHex(ICC_RSA_D, pbTemp1 + nDataLenOut, nDataLenIn);
             ErrLog(const_cast<char *>("ICC_RSA_N"), nullptr, 0);
             ErrLog(ICC_RSA_N, nullptr, 0);
         } else if (memcmp(szTag, "EF12", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) ICC_RSA_P, wLen);
+            HexUtil_BytesToHex(ICC_RSA_P, pbTemp1, wLen);
             ErrLog(ICC_RSA_P, nullptr, 0);
         } else if (memcmp(szTag, "EF13", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) ICC_RSA_Q, wLen);
+            HexUtil_BytesToHex(ICC_RSA_Q, pbTemp1, wLen);
             ErrLog(ICC_RSA_Q, nullptr, 0);
         } else if (memcmp(szTag, "EF14", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) ICC_RSA_dp, wLen);
+            HexUtil_BytesToHex(ICC_RSA_dp, pbTemp1, wLen);
             ErrLog(ICC_RSA_dp, nullptr, 0);
         } else if (memcmp(szTag, "EF15", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) ICC_RSA_dq, wLen);
+            HexUtil_BytesToHex(ICC_RSA_dq, pbTemp1, wLen);
             ErrLog(ICC_RSA_dq, nullptr, 0);
         } else if (memcmp(szTag, "EF16", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) ICC_RSA_Qinv, wLen);
+            HexUtil_BytesToHex(ICC_RSA_Qinv, pbTemp1, wLen);
             ErrLog(ICC_RSA_Qinv, nullptr, 0);
         } else if (memcmp(szTag, "0057", 4) == 0) {
             char szTemp1[600]{};
@@ -755,16 +752,16 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
             ErrLog(Tag57, nullptr, 0);
         } else if (memcmp(szTag, "9F1F", 4) == 0) {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen);
-            hex_asc_u(pbTemp1, (uint8_t *) &pbDataBuf[2], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[2], pbTemp1, wLen);
             strcat_s(Tag9F1F, sizeof(Tag9F1F), pbDataBuf);
         } else {
             if (wLen >= 0x80) {
                 strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
                 sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%.2x", wLen);
-                hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[4], wLen);
+                HexUtil_BytesToHex(&pbDataBuf[4], pbTemp, wLen);
             } else {
                 sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen);
-                hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[2], wLen);
+                HexUtil_BytesToHex(&pbDataBuf[2], pbTemp, wLen);
             }
             if (memcmp(szTag, "0090", 4) == 0) {
                 strcpy_s(Tag90, sizeof(Tag90), "90");
@@ -786,14 +783,14 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
              (memcmp(szTag, "EF10", 4) == 0)) {
         memcpy(pbTemp, pbData + 5, 16);
         if (iConnectType == 0) {
-            asc_hex_u((uint8_t *) szTranKey, pbKey, 16);
+            HexUtil_HexToBytes(pbKey, szTranKey, 32);
             TriDesDecrypt(pbKey, pbTemp, 16, pbTemp1);
         } else {
             char data1[1024]{};
             char data2[1024]{};
             int32_t m_nDataLenOut;
 
-            hex_asc_u((uint8_t *) pbTemp, (uint8_t *) data1, wLen);
+            HexUtil_BytesToHex(data1, (uint8_t *) pbTemp, wLen);
             strcpy_s(data2, sizeof(data2), data1);
             _strupr_s(data2, sizeof(data2));
             memset(data1, 0, sizeof(data1));
@@ -805,30 +802,30 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                 return 109;
             }
 
-            asc_hex_u((uint8_t *) data1, pbTemp1, m_nDataLenOut);
+            HexUtil_HexToBytes(pbTemp1, data1, m_nDataLenOut * 2);
         }
 
         if (memcmp(szTag, "EF04", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) EMV_UDK, 16);
+            HexUtil_BytesToHex(EMV_UDK, pbTemp1, 16);
             ErrLog(EMV_UDK, nullptr, 0);
         } else if (memcmp(szTag, "EF06", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) EMV_UDK_enc, 16);
+            HexUtil_BytesToHex(EMV_UDK_enc, pbTemp1, 16);
             ErrLog(EMV_UDK_enc, nullptr, 0);
         } else if (memcmp(szTag, "EF08", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) EMV_UDK_mac, 16);
+            HexUtil_BytesToHex(EMV_UDK_mac, pbTemp1, 16);
             ErrLog(EMV_UDK_mac, nullptr, 0);
         } else if (memcmp(szTag, "EF10", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) CARD_KEY, 16);
+            HexUtil_BytesToHex(CARD_KEY, pbTemp1, 16);
             ErrLog(CARD_KEY, nullptr, 0);
         }
     } else {
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%02x", wLen);
-            hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 4, wLen);
+            HexUtil_BytesToHex(pbDataBuf + 4, pbData + 5, wLen);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%02x", wLen);
-            hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 2, wLen);
+            HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
         }
 
         if (memcmp(szTag, "0002", 4) == 0)
@@ -1013,7 +1010,7 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
     char szTemp[2048]{};
 
     ErrLog("bApp02", nullptr, 2);
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
     ErrLog(szTag, nullptr, 2);
 
     // B64 decode
@@ -1024,10 +1021,10 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%.2x", wLen);
-            hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[4], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[4], pbTemp, wLen);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen);
-            hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[2], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[2], pbTemp, wLen);
         }
 
         if (memcmp(szTag, "9F46", 4) == 0) {
@@ -1038,15 +1035,15 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
         memcpy(pbDataBuf, pbData + 5, wLen);
         memcpy(pbTemp, pbDataBuf, wLen);
         memset((uint8_t *) szTemp, 0, sizeof(szTemp));
-        hex_asc_u(pbTemp, (uint8_t *) szTemp, wLen);
+        HexUtil_BytesToHex(szTemp, pbTemp, wLen);
 
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%.2x", wLen * 2);
-            hex_asc_u((uint8_t *) szTemp, (uint8_t *) &pbDataBuf[4], wLen * 2);
+            HexUtil_BytesToHex(&pbDataBuf[4], (uint8_t *) szTemp, wLen * 2);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen * 2);
-            hex_asc_u((uint8_t *) szTemp, (uint8_t *) &pbDataBuf[2], wLen * 2);
+            HexUtil_BytesToHex(&pbDataBuf[2], (uint8_t *) szTemp, wLen * 2);
         }
 
         if (memcmp(szTag, "9F74", 4) == 0) {
@@ -1057,10 +1054,10 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%02x", wLen);
-            hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 4, wLen);
+            HexUtil_BytesToHex(pbDataBuf + 4, pbData + 5, wLen);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%02x", wLen);
-            hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 2, wLen);
+            HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
         }
         if (memcmp(szTag, "9F38", 4) == 0) {
             strcpy_s(ECTag9F38, sizeof(ECTag9F38), "9F38");
@@ -1118,17 +1115,17 @@ bool CREADER::bApp03(uint8_t *pbData, uint16_t wLen) {
     uint8_t pbTemp1[2048]{};
     uint8_t pbKey[512]{};
     ErrLog("bApp03", nullptr, 2);
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
 
     ErrLog(szTag, nullptr, 3);
 
     if (wLen >= 0x80) {
         strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
         sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%02x", wLen);
-        hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 4, wLen);
+        HexUtil_BytesToHex(pbDataBuf + 4, pbData + 5, wLen);
     } else {
         sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%02x", wLen);
-        hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 2, wLen);
+        HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
     }
 
     if (memcmp(szTag, "9F38", 4) == 0) {
@@ -1182,7 +1179,7 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
     uint8_t pbInitZero[10]{};
     char szWrite[200]{};
 
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
     ErrLog(szTag, nullptr, 1);
 
     // B64 decode
@@ -1195,10 +1192,10 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%.2x", wLen);
-            hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[4], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[4], pbTemp, wLen);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen);
-            hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[2], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[2], pbTemp, wLen);
         }
 
         if (memcmp(szTag, "0090", 4) == 0) {
@@ -1218,7 +1215,7 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
             memcpy(pbTemp, pbData + 5, 16);
 
         if (iConnectType == 0) {
-            asc_hex_u((uint8_t *) szTranGMKey, pbKey, 16);
+            HexUtil_HexToBytes(pbKey, szTranGMKey, 32);
 
             if (memcmp(szTag, "EF02", 4) == 0) {
                 SM4_MKBlockCrypt(pbTemp1, 1, pbTemp, pbKey); // 国密算法
@@ -1228,35 +1225,35 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
             }
         } else {
             nDataLenOut = 0;
-            hex_asc_u(pbTemp, (uint8_t *) pbDataBuf, wLen);
+            HexUtil_BytesToHex(pbDataBuf, pbTemp, wLen);
             dwRet = m_hsm.iGMDecrypt_zek_Manu((char *) pbTemp, wLen, pbReDataBuf, &nDataLenOut);
 
             if (dwRet != 0)
                 return 0;
-            asc_hex_u((uint8_t *) pbReDataBuf, pbTemp1, wLen);
+            HexUtil_HexToBytes(pbTemp1, pbReDataBuf, wLen * 2);
         }
 
         if (memcmp(szTag, "EF04", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) SEF04, 16);
+            HexUtil_BytesToHex(SEF04, pbTemp1, 16);
             ErrLog(SEF04, nullptr, 0);
         } else if (memcmp(szTag, "EF06", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) SEF06, 16);
+            HexUtil_BytesToHex(SEF06, pbTemp1, 16);
             ErrLog(SEF06, nullptr, 0);
         } else if (memcmp(szTag, "EF08", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) SEF08, 16);
+            HexUtil_BytesToHex(SEF08, pbTemp1, 16);
             ErrLog(SEF08, nullptr, 0);
         } else if (memcmp(szTag, "EF02", 4) == 0) {
-            hex_asc_u(pbTemp1, (uint8_t *) SEF02, 32);
+            HexUtil_BytesToHex(SEF02, pbTemp1, 32);
             ErrLog(SEF02, nullptr, 0);
         }
     } else {
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%02x", wLen);
-            hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 4, wLen);
+            HexUtil_BytesToHex(pbDataBuf + 4, pbData + 5, wLen);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%02x", wLen);
-            hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 2, wLen);
+            HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
         }
         if (memcmp(szTag, "9F10", 4) == 0) {
             strcpy_s(TagS9F10, sizeof(TagS9F10), "9F10");
@@ -1293,7 +1290,7 @@ bool CREADER::bApp05(uint8_t *pbData, uint16_t wLen) {
     uint32_t dwRet = 0;
 
     ErrLog("bApp02", nullptr, 2);
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
     ErrLog(szTag, nullptr, 2);
 
     // B64 decode
@@ -1304,10 +1301,10 @@ bool CREADER::bApp05(uint8_t *pbData, uint16_t wLen) {
         if (wLen >= 0x80) {
             strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
             sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%.2x", wLen);
-            hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[4], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[4], pbTemp, wLen);
         } else {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen);
-            hex_asc_u(pbTemp, (uint8_t *) &pbDataBuf[2], wLen);
+            HexUtil_BytesToHex(&pbDataBuf[2], pbTemp, wLen);
         }
 
         if (memcmp(szTag, "9F46", 4) == 0) {
@@ -1328,17 +1325,17 @@ bool CREADER::bApp06(uint8_t *pbData, uint16_t wLen) {
     uint8_t pbTemp1[2048]{};
     uint8_t pbKey[512]{};
     ErrLog("bApp06", nullptr, 2);
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
 
     ErrLog(szTag, nullptr, 3);
 
     if (wLen >= 0x80) {
         strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
         sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%02x", wLen);
-        hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 4, wLen);
+        HexUtil_BytesToHex(pbDataBuf + 4, pbData + 5, wLen);
     } else {
         sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%02x", wLen);
-        hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 2, wLen);
+        HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
     }
     if (memcmp(szTag, "9F10", 4) == 0) {
         strcpy_s(QTagS9F10, sizeof(QTagS9F10), "9F10");
@@ -1360,13 +1357,13 @@ int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
     uint8_t pbTemp1[2048]{};
     uint8_t pbKey[512]{};
     ErrLog("bApp07", nullptr, 2);
-    hex_asc_u(pbData + 1, (uint8_t *) szTag, 2);
+    HexUtil_BytesToHex(szTag, pbData + 1, 2);
 
     if (memcmp(szTag, "8020", 4) == 0) {
-        hex_asc_u(pbData + 1, (uint8_t *) szTag, 3);
+        HexUtil_BytesToHex(szTag, pbData + 1, 3);
     }
     if (memcmp(szTag, "9020", 4) == 0) {
-        hex_asc_u(pbData + 1, (uint8_t *) szTag, 3);
+        HexUtil_BytesToHex(szTag, pbData + 1, 3);
     }
 
     ErrLog(szTag, nullptr, 3);
@@ -1374,10 +1371,10 @@ int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
     if (wLen >= 0x80) {
         strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
         sprintf_s(&pbDataBuf[2], sizeof(pbDataBuf) - 2, "%02x", wLen);
-        hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 4, wLen);
+        HexUtil_BytesToHex(pbDataBuf + 4, pbData + 5, wLen);
     } else {
         sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%02x", wLen);
-        hex_asc_u(pbData + 5, (uint8_t *) pbDataBuf + 2, wLen);
+        HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
     }
 
     if (memcmp(szTag, "DF61", 4) == 0) {
@@ -1394,14 +1391,14 @@ int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
     if (memcmp(szTag, "8020", 4) == 0) {
         memcpy(pbTemp, pbData + 5, 16);
         if (iConnectType == 0) {
-            asc_hex_u((uint8_t *) szTranKey, pbKey, 16);
+            HexUtil_HexToBytes(pbKey, szTranKey, 32);
             TriDesDecrypt(pbKey, pbTemp, 16, &pbTemp[80]);
         } else {
             char data1[1024]{};
             char data2[1024]{};
             int32_t m_nDataLenOut;
 
-            hex_asc_u((uint8_t *) pbTemp, (uint8_t *) data1, wLen);
+            HexUtil_BytesToHex(data1, (uint8_t *) pbTemp, wLen);
             strcpy_s(data2, sizeof(data2), data1);
             _strupr_s(data2, sizeof(data2));
             memset(data1, 0, sizeof(data1));
@@ -1413,37 +1410,37 @@ int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
                 return 109;
             }
 
-            asc_hex_u((uint8_t *) data1, &pbTemp[80], m_nDataLenOut);
+            HexUtil_HexToBytes(&pbTemp[80], data1, m_nDataLenOut * 2);
         }
 
-        hex_asc_u(&pbTemp[80], (uint8_t *) CARD_KEY_EXApp, 16);
+        HexUtil_BytesToHex(CARD_KEY_EXApp, &pbTemp[80], 16);
         ErrLog(CARD_KEY_EXApp, nullptr, 3);
 
         if (wLen > 0) {
             if (memcmp(szTag, "802013", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802013, 16);
+                HexUtil_BytesToHex(Tag802013, &pbTemp[80], 16);
             if (memcmp(szTag, "802014", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802014, 16);
+                HexUtil_BytesToHex(Tag802014, &pbTemp[80], 16);
             if (memcmp(szTag, "802015", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802015, 16);
+                HexUtil_BytesToHex(Tag802015, &pbTemp[80], 16);
             if (memcmp(szTag, "802016", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802016, 16);
+                HexUtil_BytesToHex(Tag802016, &pbTemp[80], 16);
             if (memcmp(szTag, "802017", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802017, 16);
+                HexUtil_BytesToHex(Tag802017, &pbTemp[80], 16);
             if (memcmp(szTag, "802018", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802018, 16);
+                HexUtil_BytesToHex(Tag802018, &pbTemp[80], 16);
             if (memcmp(szTag, "802019", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag802019, 16);
+                HexUtil_BytesToHex(Tag802019, &pbTemp[80], 16);
             if (memcmp(szTag, "80201A", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag80201A, 16);
+                HexUtil_BytesToHex(Tag80201A, &pbTemp[80], 16);
             if (memcmp(szTag, "80201B", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag80201B, 16);
+                HexUtil_BytesToHex(Tag80201B, &pbTemp[80], 16);
             if (memcmp(szTag, "80201C", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag80201C, 16);
+                HexUtil_BytesToHex(Tag80201C, &pbTemp[80], 16);
             if (memcmp(szTag, "80201D", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag80201D, 16);
+                HexUtil_BytesToHex(Tag80201D, &pbTemp[80], 16);
             if (memcmp(szTag, "80201E", 6) == 0)
-                hex_asc_u(&pbTemp[80], (uint8_t *) Tag80201E, 16);
+                HexUtil_BytesToHex(Tag80201E, &pbTemp[80], 16);
         }
     }
 
@@ -1531,7 +1528,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
             } else if (nBlockLen == 1 || nBlockLen == 2) {
                 if (nBlockLen == 2) {
                     nBlockLen = nBlockLen / 2;
-                    asc_hex_u(pbOneBlock, bApp, nBlockLen);
+                    HexUtil_HexToBytes(bApp, (const char *)pbOneBlock, nBlockLen * 2);
                 } else
                     bApp[0] = pbOneBlock[0] & 0xF;
                 memset(pbOneBlock, 0, sizeof(pbOneBlock));
@@ -1602,7 +1599,6 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
                 //					(memcmp(szTag, "EF14", 4) == 0) ||
                 //					(memcmp(szTag, "EF15", 4) == 0) ||
                 //					(memcmp(szTag, "EF16", 4) == 0) ){
-                //					hex_asc_u(pbTemp, (uint8_t*)szValue, nDataLen);
                 //				}
             } // else  phrase block
             if (memcmp(szTag, "EF10", 4) == 0)
@@ -1613,7 +1609,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
             memcpy(pBuffer + nBufferLen, bApp, 1);
             nBufferLen++;
 
-            asc_hex_u((uint8_t *) szTag, pBuffer + nBufferLen, 2);
+            HexUtil_HexToBytes(pBuffer + nBufferLen, szTag, 4);
             nBufferLen += 2;
 
             if (memcmp(szTag, "005A", 4) == 0) {
@@ -1626,7 +1622,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
                 }
             }
 
-            asc_hex_u((uint8_t *) szL, pBuffer + nBufferLen, 2);
+            HexUtil_HexToBytes(pBuffer + nBufferLen, szL, 4);
             nBufferLen += 2;
 
             if ((memcmp(szTag, "0050", 4) == 0) ||
@@ -1639,7 +1635,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
                 nBufferLen += numread;
             } else {
                 numread = strlen(szValue) / 2;
-                asc_hex_u((uint8_t *) szValue, pBuffer + nBufferLen, numread);
+                HexUtil_HexToBytes(pBuffer + nBufferLen, szValue, numread * 2);
                 nBufferLen += numread;
             }
 
@@ -1658,7 +1654,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
     }
 
     sprintf_s(szL, sizeof(szL), "%04x", nBufferLen);
-    asc_hex_u((uint8_t *) szL, pBuffer, 2);
+    HexUtil_HexToBytes(pBuffer, szL, 4);
 
     return 0;
 }
@@ -1743,7 +1739,7 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
                 continue;
             } else if (nBlockLen == 2) {
                 nBlockLen = nBlockLen / 2;
-                asc_hex_u(pbApp, bApp, nApp);
+                HexUtil_HexToBytes(bApp, (const char *)pbApp, nApp * 2);
                 memset(pbApp, 0, sizeof(pbApp));
                 nApp = 0;
                 memset(pbOneBlock, 0, sizeof(pbOneBlock));
@@ -1754,7 +1750,7 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
             memcpy(pBuffer + nBufferLen, bApp, 1);
             nBufferLen++;
 
-            asc_hex_u((uint8_t *) szTag, pBuffer + nBufferLen, strlen(szTag) / 2);
+            HexUtil_HexToBytes(pBuffer + nBufferLen, szTag, strlen(szTag));
             nBufferLen += strlen(szTag) / 2;
 
             if (memcmp(szTag, "005A", 4) == 0) {
@@ -1771,7 +1767,7 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
                 memset(szL, 0, sizeof(szL));
                 sprintf_s(szL, sizeof(szL), "%04x", numread);
             }
-            asc_hex_u((uint8_t *) szL, pBuffer + nBufferLen, 2);
+            HexUtil_HexToBytes(pBuffer + nBufferLen, szL, 4);
             nBufferLen += 2;
 
             if ((memcmp(szTag, "0050", 4) == 0) ||
@@ -1784,7 +1780,7 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
                 nBufferLen += numread;
             } else {
                 numread = strlen(szValue) / 2;
-                asc_hex_u((uint8_t *) szValue, pBuffer + nBufferLen, numread);
+                HexUtil_HexToBytes(pBuffer + nBufferLen, szValue, numread * 2);
                 nBufferLen += numread;
             }
 
@@ -1904,8 +1900,6 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
                         szTag[0] = 'X';
                     } else {
                         memcpy(szValue, pbOneBlock, nBlockLen);
-                        // 						hex_asc_u(pbTemp, (uint8_t*)szValue,
-                        // nDataLen);
                     }
                     bTag = 0;
                     pData++;
@@ -1919,7 +1913,7 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
         }
     }
     sprintf_s(szL, sizeof(szL), "%04x", nBufferLen);
-    asc_hex_u((uint8_t *) szL, pBuffer + nOff, 2);
+    HexUtil_HexToBytes(pBuffer + nOff, szL, 4);
     return true;
 }
 
@@ -2087,20 +2081,20 @@ bool CREADER::bGetTag_ZY1(uint8_t *pbDataBuf, uint32_t dwDataLen) // 借贷记
             char szTemp[100]{};
             // 			memcpy(szTemp,pTLVData+1,4);
             if (memcmp(pTLVData + 1, "0050", 4) == 0) {
-                hex_asc_u(pTemp, (uint8_t *) szTemp, k);
+                HexUtil_BytesToHex(szTemp, pTemp, k);
                 memcpy(pTLVData + 9, (uint8_t *) szTemp, k * 2);
                 pbData[0] = 0x01;
-                asc_hex_u(pTLVData + 1, &pbData[1], dwLen * 2 + 8);
+                HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen * 2 + 8) * 2);
                 bApp01(pbData, dwLen * 2);
             } else if (memcmp(pTLVData + 1, "0057", 4) == 0) {
                 memcpy(pTLVData + 9, pTemp, k);
                 pbData[0] = 0x01;
-                asc_hex_u(pTLVData + 1, &pbData[1], 80);
+                HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, 160);
                 bApp01(pbData, 80);
             } else {
                 memcpy(pTLVData + 9, pTemp, k);
                 pbData[0] = 0x01;
-                asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+                HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
                 bApp01(pbData, dwLen);
             }
         }
@@ -2197,7 +2191,7 @@ bool CREADER::bGetTag_ZY2(uint8_t *pbDataBuf, uint32_t dwDataLen) // 电子现�
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
             bApp02(pbData, dwLen);
         }
     }
@@ -2296,7 +2290,7 @@ bool CREADER::bGetTag_ZY3(uint8_t *pbDataBuf, uint32_t dwDataLen) // qPBOC
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
             bApp03(pbData, dwLen);
         }
     }
@@ -2402,7 +2396,7 @@ bool CREADER::bGetTag_ZY4(uint8_t *pbDataBuf, uint32_t dwDataLen) // 国密借�
             }
             memcpy(pTLVData + 9, pTemp, k);
             pbData[0] = 0x01;
-            asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
             bApp04(pbData, dwLen);
         }
     }
@@ -2498,7 +2492,7 @@ bool CREADER::bGetTag_ZY5(uint8_t *pbDataBuf, uint32_t dwDataLen) // 电子现�
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
             bApp05(pbData, dwLen);
         }
     }
@@ -2597,7 +2591,7 @@ bool CREADER::bGetTag_ZY6(uint8_t *pbDataBuf, uint32_t dwDataLen) // 国密qPBOC
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
             bApp06(pbData, dwLen);
         }
     }
@@ -2721,7 +2715,7 @@ bool CREADER::bGetTag_ZY7(uint8_t *pbDataBuf, uint32_t dwDataLen) // 小额支�
             }
             memcpy(pTLVData + 9, pTemp, k);
             pbData[0] = 0x01;
-            asc_hex_u(pTLVData + 1, &pbData[1], dwLen + 8);
+            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
             bApp07(pbData, dwLen);
         }
     }
@@ -2739,67 +2733,65 @@ uint32_t CREADER::dwGetSecureDGI() {
 
     // 国密算法SM
     bSendBufLen = 0x20;
-    asc_hex_u((uint8_t *) SEF02, pbSendBuf, bSendBufLen);
+    HexUtil_HexToBytes(pbSendBuf, SEF02, bSendBufLen * 2);
     memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
     bSendBufLen = bSendBufLen + 8;
     TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
     strcat_s(DGI8100, sizeof(DGI8100), "8100");
     sprintf_s(DGI8100 + 4, sizeof(DGI8100) - 4, "%02x", bSendBufLen);
-    hex_asc_u(pbRecvBuf, (uint8_t *) DGI8100 + 6, bSendBufLen);
+    HexUtil_BytesToHex(DGI8100 + 6, pbRecvBuf, bSendBufLen);
 
-    asc_hex_u((uint8_t *) SEF04, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, SEF04, 32);
     //
     // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp,(char*)pbSendBuf); //国密算法
-    asc_hex_u((uint8_t *) SEF08, pbSendBuf + 16, 16);
+    HexUtil_HexToBytes(pbSendBuf + 16, SEF08, 32);
     //
     // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp+3,(char*)pbSendBuf+16);
-    asc_hex_u((uint8_t *) SEF06, pbSendBuf + 32, 16);
+    HexUtil_HexToBytes(pbSendBuf + 32, SEF06, 32);
     //
     // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp+6,(char*)pbSendBuf+32);
-    // 	hex_asc_u(pbTemp, (uint8_t*)GM_CKV, 9);
 
     DGI(DGI9001, sizeof(DGI9001), "9001", "%s%s%s", SEF19, SEF21, SEF20);
 
     TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 48, pbRecvBuf);
     strcat_s(DGI8001, sizeof(DGI8001), "800130");
-    hex_asc_u(pbRecvBuf, (uint8_t *) DGI8001 + 6, 48);
+    HexUtil_BytesToHex(DGI8001 + 6, pbRecvBuf, 48);
 
     if (strlen(DCTag9F46) > 6) {
         memset(pbTemp, 0, sizeof(pbTemp));
-        asc_hex_u((uint8_t *) EMV_UDK, pbSendBuf, 16);
-        asc_hex_u((uint8_t *) EMV_UDK_mac, pbSendBuf + 16, 16);
-        asc_hex_u((uint8_t *) EMV_UDK_enc, pbSendBuf + 32, 16);
+        HexUtil_HexToBytes(pbSendBuf, EMV_UDK, 32);
+        HexUtil_HexToBytes(pbSendBuf + 16, EMV_UDK_mac, 32);
+        HexUtil_HexToBytes(pbSendBuf + 32, EMV_UDK_enc, 32);
 
         // 	TriDesEncrypt(pbSendBuf, pbInit, 8, pbTemp);
         // 	memset(pbInit, 0, 10);
         // 	TriDesEncrypt(&pbSendBuf[16], pbInit, 8, &pbTemp[3]);
         // 	memset(pbInit, 0, 10);
         // 	TriDesEncrypt(&pbSendBuf[32], pbInit, 8, &pbTemp[6]);
-        // 	hex_asc_u(pbTemp, (uint8_t*)EMV_CKV, 9);
 
         // DGI(DGI9000, sizeof(DGI9000), "9000",  "%s", EMV_CKV);
         DGI(DGI9000, sizeof(DGI9000), "9000", "%s%s%s", EF19, EF21, EF20);
 
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 48, pbRecvBuf);
         strcat_s(DGI8000, sizeof(DGI8000), "30");
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8000 + 6, 48);
+        HexUtil_BytesToHex(DGI8000 + 6, pbRecvBuf, 48);
 
         memset(pbSendBuf, 0, 300);
         memset(pbRecvBuf, 0, 400);
 
         if (strlen(EMV_PIN_Value) > 6) {
-            asc_hex_u((uint8_t *) EMV_PIN_Value, pbSendBuf, 8);
+            HexUtil_HexToBytes(pbSendBuf, EMV_PIN_Value, 16);
             TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 8, pbRecvBuf);
             strcat_s(DGI8010, sizeof(DGI8010), "801008");
-            hex_asc_u(pbRecvBuf, (uint8_t *) DGI8010 + 6, 8);
+            HexUtil_BytesToHex(DGI8010 + 6, pbRecvBuf, 8);
         }
 
         if (strlen(DGI8010) < 8) {
             strcpy_s(EMV_PIN_Value, sizeof(EMV_PIN_Value), "26123456FFFFFFFF");
-            asc_hex_u((uint8_t *) EMV_PIN_Value, pbSendBuf, 8);
+            HexUtil_HexToBytes(pbSendBuf, EMV_PIN_Value, 16);
             TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 8, pbRecvBuf);
             strcat_s(DGI8010, sizeof(DGI8010), "801008");
-            hex_asc_u(pbRecvBuf, (uint8_t *) DGI8010 + 6, 8);
+            HexUtil_BytesToHex(DGI8010 + 6, pbRecvBuf, 8);
         }
 
         if (strlen(EMV_PIN_TryLimit) > 0) {
@@ -2810,10 +2802,10 @@ uint32_t CREADER::dwGetSecureDGI() {
             strcpy_s(DGI9010, sizeof(DGI9010), "9010020909");
         }
 
-        asc_hex_u((uint8_t *) DGI8020 + 6, pbSendBuf, 192);
+        HexUtil_HexToBytes(pbSendBuf, DGI8020 + 6, 384);
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 192, pbRecvBuf);
         strcat_s(DGI8020, sizeof(DGI8020), "8020C0");
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8020 + 6, 192);
+        HexUtil_BytesToHex(DGI8020 + 6, pbRecvBuf, 192);
 
         bSendBufLen = strlen(ICC_RSA_Qinv) / 2;
         if ((bSendBufLen > 0x40) && (iChipType == THD89_E304_CARD)) {
@@ -2827,39 +2819,39 @@ uint32_t CREADER::dwGetSecureDGI() {
         }
 
         bSendBufLen = strlen(ICC_RSA_Qinv) / 2;
-        asc_hex_u((uint8_t *) ICC_RSA_Qinv, pbSendBuf, bSendBufLen);
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_Qinv, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
         sprintf_s(DGI8201 + 4, sizeof(DGI8201) - 4, "%02x", bSendBufLen + 8);
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8201 + 6, bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8201 + 6, pbRecvBuf, bSendBufLen + 8);
 
         bSendBufLen = strlen(ICC_RSA_dq) / 2;
-        asc_hex_u((uint8_t *) ICC_RSA_dq, pbSendBuf, bSendBufLen);
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_dq, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
         sprintf_s(DGI8202 + 4, sizeof(DGI8202) - 4, "%02x", bSendBufLen + 8);
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8202 + 6, bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8202 + 6, pbRecvBuf, bSendBufLen + 8);
 
         bSendBufLen = strlen(ICC_RSA_dp) / 2;
-        asc_hex_u((uint8_t *) ICC_RSA_dp, pbSendBuf, bSendBufLen);
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_dp, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
         sprintf_s(DGI8203 + 4, sizeof(DGI8203) - 4, "%02x", bSendBufLen + 8);
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8203 + 6, bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8203 + 6, pbRecvBuf, bSendBufLen + 8);
 
         bSendBufLen = strlen(ICC_RSA_Q) / 2;
-        asc_hex_u((uint8_t *) ICC_RSA_Q, pbSendBuf, bSendBufLen);
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_Q, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
         sprintf_s(DGI8204 + 4, sizeof(DGI8204) - 4, "%02x", bSendBufLen + 8);
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8204 + 6, bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8204 + 6, pbRecvBuf, bSendBufLen + 8);
 
         bSendBufLen = strlen(ICC_RSA_P) / 2;
-        asc_hex_u((uint8_t *) ICC_RSA_P, pbSendBuf, bSendBufLen);
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_P, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
         TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
         sprintf_s(DGI8205 + 4, sizeof(DGI8205) - 4, "%02x", bSendBufLen + 8);
-        hex_asc_u(pbRecvBuf, (uint8_t *) DGI8205 + 6, bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8205 + 6, pbRecvBuf, bSendBufLen + 8);
     }
     return 0;
 }
@@ -2877,7 +2869,7 @@ uint32_t CREADER::dwInstall(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall:");
+    cModuleName = "dwInstall:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInstall", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -2970,9 +2962,9 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
     char szKeyType = '0';
     uint32_t dwRet = 0;
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwAuthention:");
+    cModuleName = "dwAuthention:";
 
-    asc_hex_u(pbKmc, pbKmcKey, 16);
+    HexUtil_HexToBytes(pbKmcKey, pbKmc, 32);
 
     memset(pbInitVec, 0, 8);
     P1P2 = 0;
@@ -2984,7 +2976,7 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
         return dwRet;
 
     memset(pbSendBuf, 0, sizeof(pbSendBuf));
-    asc_hex_u(pbRecvBuf, pbSendBuf, strlen((char *) pbRecvBuf) / 2);
+    HexUtil_HexToBytes(pbSendBuf, (const char *)pbRecvBuf, strlen((char *) pbRecvBuf));
 
     memcpy(pbKeyData, pbSendBuf, 10);
     bAlgSCP = pbSendBuf[11];
@@ -2992,36 +2984,36 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
     memcpy(pbCardCryto, &pbSendBuf[20], 8);
 
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
     strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
     // enc子密钥和过程密钥
 
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyEnc);
 
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
 
     // mac子密钥
 
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyMac);
 
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
 
     // dek子密钥
 
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyDek);
 
     if (bAlgSCP == 1) {
@@ -3071,10 +3063,8 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
 
     // 	if (iConnectType!=0)
     // 	{
-    // 		hex_asc_u(pbSendBuf, (uint8_t*)szTemp, 16);
     // 		dwRet = m_hsm.iMac_sk(szKeyType, szEncCipher, szTemp, szTemp1);
     // 		if(dwRet != 0)	return 15;
-    // 		asc_hex_u((uint8_t*)szTemp1, pbRecvBuf, 16);
     // 	}
     // 	else
     // 	{
@@ -3088,8 +3078,8 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
 
     memset(szTemp, 0, sizeof(szTemp));
 
-    hex_asc_u(pbSendBuf, (uint8_t *) szTemp, 5);
-    hex_asc_u(pbRecvBuf, (uint8_t *) &szTemp[10], 8);
+    HexUtil_BytesToHex(szTemp, pbSendBuf, 5);
+    HexUtil_BytesToHex(&szTemp[10], pbRecvBuf, 8);
     sprintf_s((char *) pbSendBuf, sizeof(pbSendBuf), "%s", szTemp);
 
     bSafe = bSafeLevel;
@@ -3109,7 +3099,7 @@ uint32_t CREADER::dwInitEC(uint8_t bSafeLevel) {
     char cErrInfo[1024]{};
     char cErrTxt[1024]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitEC:");
+    cModuleName = "dwInitEC:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInitEC", "");
     fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -3143,7 +3133,7 @@ uint32_t CREADER::dwSecureStroeData(char *DGI) {
 
     wTemp = ((P1P2 >> 8) & 0x00FF) + ((P1P2 << 8) & 0xFF00);
     dwTempLen = strlen(DGI) / 2;
-    asc_hex_u((uint8_t *) DGI, pbTemp, dwTempLen);
+    HexUtil_HexToBytes(pbTemp, DGI, dwTempLen * 2);
 
     memcpy(pbSendBuf, "\x80\xE2\x0\x0\x0", 5);
     memcpy(&pbSendBuf[2], &wTemp, 2);
@@ -3151,7 +3141,7 @@ uint32_t CREADER::dwSecureStroeData(char *DGI) {
     pbSendBuf[4] = (uint8_t) dwTempLen;
     memcpy(&pbSendBuf[5], pbTemp, dwTempLen);
 
-    hex_asc_u(pbSendBuf, pbTemp, dwTempLen + 5);
+    HexUtil_BytesToHex((char *)pbTemp, pbSendBuf, dwTempLen + 5);
     dwRet = dwAPDU((char *) pbTemp, (char *) pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet == 0x0)
         P1P2++;
@@ -3169,7 +3159,7 @@ uint32_t CREADER::dwInitQC(uint8_t bSafeLevel) {
     char cErrInfo[1024]{};
     char cErrTxt[1024]{};
     char szTemp1[512]{}, szTemp2[512]{}, szTemp3[512]{};
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitQC:");
+    cModuleName = "dwInitQC:";
 
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInitQC", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
@@ -3216,7 +3206,7 @@ uint32_t CREADER::dwInitDC(uint8_t bSafeLevel) {
     char cErrInfo[1024]{};
     char cErrTxt[1024]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitDC:");
+    cModuleName = "dwInitDC:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInitDC", "");
     fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -3517,7 +3507,7 @@ uint32_t CREADER::dwSetCPLC(uint8_t bSafeLevel, char *bcplc) {
     char cErrInfo[512]{};
     char cErrTxt[512]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwSetCPLC:");
+    cModuleName = "dwSetCPLC:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwSetCPLC", "");
     fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -3583,15 +3573,15 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
     uint8_t pbKmcKey[40]{};
     char szResp[1024]{};
     uint8_t tempapdu[1024];
-    char cModuleName[512]{};
+    const char *cModuleName = "";
     char cErrInfo[512]{};
     char cErrTxt[512]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwAuthention_KMU:");
+    cModuleName = "dwAuthention_KMU:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwAuthention_KMU", "");
     fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
 
-    asc_hex_u((uint8_t *) CARD_KEY, pbKmcKey, 16);
+    HexUtil_HexToBytes(pbKmcKey, CARD_KEY, 32);
 
     memset(pbInitVec, 0, 8);
     P1P2 = 0;
@@ -3604,11 +3594,11 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
 
     dwTempLen = bSendBufLen;
     memset(tempapdu, 0, sizeof(tempapdu));
-    hex_asc_u(pbSendBuf, tempapdu, dwTempLen);
+    HexUtil_BytesToHex((char *)tempapdu, pbSendBuf, dwTempLen);
     dwRet = CardCommand((char *) tempapdu, szResp, sizeof(szResp));
     if (dwRet != 0x0)
         return dwRet;
-    asc_hex_u((uint8_t *) szResp, pbSendBuf, strlen(szResp) / 2);
+    HexUtil_HexToBytes(pbSendBuf, szResp, strlen(szResp));
 
     memcpy(pbKeyData, pbSendBuf, 10);
     bAlgSCP = pbSendBuf[11];
@@ -3616,32 +3606,32 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
     memcpy(pbCardCryto, &pbSendBuf[20], 8);
 
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
     strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
     // enc子密钥和过程密钥
 
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyEnc);
 
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
     // mac子密钥
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyMac);
 
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
     // dek子密钥
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyDek);
 
     if (bAlgSCP == 1) {
@@ -3700,7 +3690,7 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
 
     dwTempLen = bSendBufLen;
     memset(tempapdu, 0, sizeof(tempapdu));
-    hex_asc_u(pbSendBuf, tempapdu, dwTempLen);
+    HexUtil_BytesToHex((char *)tempapdu, pbSendBuf, dwTempLen);
     dwRet = CardCommand((char *) tempapdu, szResp, sizeof(szResp));
 
     bSafe = bSafeLevel;
@@ -3727,7 +3717,7 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
     char cErrInfo[1024]{};
     char cErrTxt[1024]{};
     uint8_t pbTermChallenge[512]{};
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwChangeKey_JAVA:");
+    cModuleName = "dwChangeKey_JAVA:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwChangeKey_JAVA", "");
     fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -3747,29 +3737,29 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
         return dwRet;
 
     memset(pbSendBuf, 0, sizeof(pbSendBuf));
-    asc_hex_u((uint8_t *) pbRecvBuf, pbSendBuf, strlen((char *) pbRecvBuf) / 2);
+    HexUtil_HexToBytes(pbSendBuf, (const char *)pbRecvBuf, strlen((char *) pbRecvBuf));
     memcpy(pbKeyData, pbSendBuf, 10);
 
     dwRet = dwAuthention_KMU(bSafeLevel);
     if (dwRet != 0x0)
         return dwRet;
 
-    asc_hex_u((uint8_t *) "404142434445464748494A4B4C4D4E4F", pbKMUKey, 16);
+    HexUtil_HexToBytes(pbKMUKey, "404142434445464748494A4B4C4D4E4F", 32);
     // enc子密钥
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
     strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
-    asc_hex_u((uint8_t *) szTemp, (uint8_t *) pbSendBuf, 16);
+    HexUtil_HexToBytes((uint8_t *) pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, (uint8_t *) pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbKMUKey, pbInit, 8, pbCkv);
-    hex_asc_u(pbCkv, (uint8_t *) szTempchk, 3);
+    HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
     TriDesEncrypt(pbCardKeyDekSk, pbKMUKey, 16, (uint8_t *) pbSendBuf);
-    hex_asc_u((uint8_t *) pbSendBuf, (uint8_t *) szKmuCipher, 16);
+    HexUtil_BytesToHex(szKmuCipher, (uint8_t *) pbSendBuf, 16);
 
     strcpy_s(szPutKeyBuf, sizeof(szPutKeyBuf), "018010");
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szKmuCipher);
@@ -3778,19 +3768,19 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
 
     // mac子密钥
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
-    asc_hex_u((uint8_t *) szTemp, (uint8_t *) pbSendBuf, 16);
+    HexUtil_HexToBytes((uint8_t *) pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, (uint8_t *) pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbKMUKey, pbInit, 8, pbCkv);
-    hex_asc_u(pbCkv, (uint8_t *) szTempchk, 3);
+    HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
     TriDesEncrypt(pbCardKeyDekSk, pbKMUKey, 16, pbSendBuf);
-    hex_asc_u(pbSendBuf, (uint8_t *) szKmuCipher, 16);
+    HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szKmuCipher);
@@ -3799,19 +3789,19 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
 
     // dek子密钥
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbKMUKey, pbInit, 8, pbCkv);
-    hex_asc_u(pbCkv, (uint8_t *) szTempchk, 3);
+    HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
     TriDesEncrypt(pbCardKeyDekSk, pbKMUKey, 16, pbSendBuf);
-    hex_asc_u(pbSendBuf, (uint8_t *) szKmuCipher, 16);
+    HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szKmuCipher);
@@ -3822,7 +3812,6 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
     // 	bSendBufLen = strlen(szPutKeyBuf) / 2;
     // 	pbSendBuf[4] = bSendBufLen;
 
-    //	asc_hex_u((uint8_t*)szPutKeyBuf, &pbSendBuf[5], bSendBufLen);
 
     memset(pbSendBuf, 0, sizeof(pbSendBuf));
 
@@ -3858,7 +3847,7 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
     char cErrTxt[1024]{};
     uint8_t pbTermChallenge[512]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwPutKey:");
+    cModuleName = "dwPutKey:";
     sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwPutKey", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -3879,30 +3868,30 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
         return dwRet;
 
     memset(pbSendBuf, 0, sizeof(pbSendBuf));
-    asc_hex_u((uint8_t *) pbRecvBuf, pbSendBuf, strlen((char *) pbRecvBuf) / 2);
+    HexUtil_HexToBytes(pbSendBuf, pbRecvBuf, strlen((char *) pbRecvBuf));
     memcpy(pbKeyData, pbSendBuf, 10);
 
     dwRet = dwAuthention(bSafeLevel);
     if (dwRet != 0x0)
         return dwRet;
 
-    asc_hex_u((uint8_t *) CARD_KEY, pbKMUKey, 16);
+    HexUtil_HexToBytes(pbKMUKey, CARD_KEY, 32);
 
     // enc子密钥
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
     strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbCardKey, pbInit, 8, pbCkv);
-    hex_asc_u(pbCkv, (uint8_t *) szTempchk, 3);
+    HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
     TriDesEncrypt(pbCardKeyDekSk, pbCardKey, 16, pbSendBuf);
-    hex_asc_u(pbSendBuf, (uint8_t *) szKmuCipher, 16);
+    HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcpy_s(szPutKeyBuf, sizeof(szPutKeyBuf), "018010");
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szKmuCipher);
@@ -3911,19 +3900,19 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
 
     // mac子密钥
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbCardKey, pbInit, 8, pbCkv);
-    hex_asc_u(pbCkv, (uint8_t *) szTempchk, 3);
+    HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
     TriDesEncrypt(pbCardKeyDekSk, pbCardKey, 16, pbSendBuf);
-    hex_asc_u(pbSendBuf, (uint8_t *) szKmuCipher, 16);
+    HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szKmuCipher);
@@ -3932,19 +3921,19 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
 
     // dek子密钥
     memset(szKeyData, 0, sizeof(szKeyData));
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp, 6);
+    HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
-    hex_asc_u(pbKeyData + 4, (uint8_t *) szTemp + 16, 6);
+    HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
     strcat_s(szKeyData, sizeof(szKeyData), szTemp);
-    asc_hex_u((uint8_t *) szTemp, pbSendBuf, 16);
+    HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbCardKey, pbInit, 8, pbCkv);
-    hex_asc_u(pbCkv, (uint8_t *) szTempchk, 3);
+    HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
     TriDesEncrypt(pbCardKeyDekSk, pbCardKey, 16, pbSendBuf);
-    hex_asc_u(pbSendBuf, (uint8_t *) szKmuCipher, 16);
+    HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szKmuCipher);

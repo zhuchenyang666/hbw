@@ -1,11 +1,9 @@
 #pragma once
 #include "CExterFuntion.h"
-#if defined(_MSC_VER) && defined(_M_IX86)
-#define MAKECARD_EXPORT
-#else
+// 入口与回调统一使用 Windows 默认的 __cdecl，x86 导出名不再带 @nn 修饰。
 #define MAKECARD_EXPORT __declspec(dllexport)
-#endif
 
+extern "C" {
 /**
  * @brief 函数名称：MakeCard_Run；函数功能：解析个人化数据，按配置完成接触式 IC 卡个人化及加密机通信。
  * @param[in] cWorkData 保留的工作参数；当前实现未读取该参数。
@@ -18,12 +16,11 @@
  * @param[out] cErrTxt 调用方提供的信息缓冲区，容量至少为 1024 字节，输出以空字符结尾的执行信息。
  * @return 0 表示成功；2 表示加密机连接失败；11 表示个人化数据为空或长度无效；
  *         23 表示芯片类型不受支持；其他非零值为个人化流程或下层接口返回的错误码。
- * @date 修改日期：2026-11-26
+ * @date 修改日期：2026-11-28
  * @author 修改人：pigzhu
+ * @bug int32_t nChannelID可能有问题 x64系统中句柄 8 字节
  */
-
-extern "C" {
-MAKECARD_EXPORT int32_t __stdcall MakeCard_Run(
+MAKECARD_EXPORT int32_t MakeCard_Run(
     const char *cWorkData, int32_t nChannelID,
     WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog,
     const char *pData, const char *pDataRFU,
@@ -31,5 +28,5 @@ MAKECARD_EXPORT int32_t __stdcall MakeCard_Run(
 );
 
 //不连加密机
-MAKECARD_EXPORT int32_t __stdcall MakeCard_Run_Local(WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog, const char *pData, char *cErrTxt);
+MAKECARD_EXPORT int32_t MakeCard_Run_Local(WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog, const char *pData, char *cErrTxt);
 }

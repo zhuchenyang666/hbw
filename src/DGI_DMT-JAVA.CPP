@@ -16,13 +16,11 @@ uint32_t CREADER::dwInstall_DT(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_DT:");
+    cModuleName = "dwInstall_DT:";
     sprintf_s(static_cast<char *>(cErrTxt), sizeof(cErrTxt), "dwInstall_DT", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
-    // 	hex_asc_u(&m_pbAID[0][1], (uint8_t*)szAID, m_pbAID[0][0]);
     // 	strcpy_s(Tag4F, sizeof(Tag4F), "4F");
-    // 	hex_asc_u(&m_pbAID[0][0], (uint8_t*)Tag4F + 2, m_pbAID[0][0] + 1);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -102,13 +100,11 @@ uint32_t CREADER::dwInstall_DT_SB(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[1024];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_DT_SB:");
+    cModuleName = "dwInstall_DT_SB:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_DT_SB", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
-    // 	hex_asc_u(&m_pbAID[0][1], (uint8_t*)szAID, m_pbAID[0][0]);
     // 	strcpy_s(Tag4F, sizeof(Tag4F), "4F");
-    // 	hex_asc_u(&m_pbAID[0][0], (uint8_t*)Tag4F + 2, m_pbAID[0][0] + 1);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -184,7 +180,7 @@ uint32_t CREADER::dwInitEC_DTJAVA(uint8_t bSafeLevel) {
     char cErrInfo[1024] = {0};
     char cErrTxt[1024] = {0};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitEC_DTJAVA:");
+    cModuleName = "dwInitEC_DTJAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitEC_DTJAVA", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -218,7 +214,7 @@ uint32_t CREADER::dwInitQC_DTJAVA(uint8_t bSafeLevel) {
     char cErrInfo[1024] = {0};
     char cErrTxt[1024] = {0};
     char szTemp1[512] = {0}, szTemp2[512] = {0};
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitQC_DTJAVA:");
+    cModuleName = "dwInitQC_DTJAVA:";
 
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitQC_DTJAVA", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
@@ -252,7 +248,7 @@ uint32_t CREADER::dwInitDC_DT(uint8_t bSafeLevel) {
     char cErrInfo[1024] = {0};
     char cErrTxt[1024] = {0};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitDC_DT:");
+    cModuleName = "dwInitDC_DT:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC_DT", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 

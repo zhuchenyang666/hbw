@@ -28,11 +28,10 @@
 
 class CHSMInterface {
 public:
-    CHSMInterface();
+    CHSMInterface() = default;
 
-    virtual ~CHSMInterface();
+    ~CHSMInterface() = default;
 
-public:
     int32_t iGetKMU(char szKeyType, char *szKmcskCipher, char *szDiverse, char *szKey);
 
     int32_t iDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKLen, char *szData, int32_t *szDataLen);
@@ -57,29 +56,29 @@ public:
 
     WRITELOGTYPE fnWriteLogType{};
 
-    SOCKET m_Socket;
+    SOCKET m_Socket{INVALID_SOCKET};
     char m_sendbuffer[2048]{};
     char m_resvbuffer[2048]{};
-    char m_ip[512]{};
-    int32_t m_Port{};
-    int32_t m_nChannelHandle{};
+    char m_ip[64]{};
+    uint32_t m_Port{};
+    uint32_t m_nChannelHandle{};
 
 private:
-    char szSysTranCode[512]{};
-    char szApp_Id[512]{};
-    char szNode_Id[512]{};
-    char szDP_Id[512]{};
-    char szKMU_Index[512]{};
-    char szKMC_Index[512]{};
+    // 固定标识串是编译期常量，用指针指向字面量，不占缓冲区。
+    const char *szSysTranCode = "06HBCo..";
+    const char *szApp_Id = "01010000";
+    const char *szNode_Id = "01";
+    const char *szDP_Id = "02";
+    const char *szKMU_Index = "0000001";
+    const char *szKMC_Index = "0000002";
+    const char *szKEK_Index = "0000002";
+    const char *szMAC_Index = "0000001";
+    // char szLogFile[512]{};  // 未使用：全项目无读写，后续若需记录日志文件路径再启用
+    const char *strKEK_Index = "0000001";
+    const char *strKMC_Index = "0000002";
+    const char *strKMU_Index = "0000001";
 
-    char szKEK_Index[512]{};
-    char szMAC_Index[512]{};
-    char szLogFile[512]{};
-    char strKEK_Index[512]{};
-    char strKMC_Index[512]{};
-    char strKMU_Index[512]{};
-
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
-    char cModuleName[512]{};
+    // 当前操作名。由各入口函数赋值，子函数沿用上层的名字，供日志归属用。
+    // 初值必须是空串指针而不是 nullptr，否则未赋值路径会把空指针传给日志回调。
+    const char *cModuleName = "";
 };

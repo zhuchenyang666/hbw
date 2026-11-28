@@ -3,6 +3,7 @@
 .vs/
 .vscode/
 CMakeUserPresets.json
+.workbuddy/
 
 # 构建目录
 out/

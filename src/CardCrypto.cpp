@@ -1,44 +1,34 @@
 #include "CardCrypto.h"
-#include "HexUtil.h"
 #include "symmetry/des.h"
 
 HMODULE GetCurrentModule() {
     static constexpr char anchor{};
     HMODULE module{};
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        &anchor,
                        &module);
     return module;
 }
 
-void asc_hex_u(const uint8_t *asc, uint8_t *hex, uint32_t length) {
-    HexUtil_HexToBytes(hex, reinterpret_cast<const char *>(asc), static_cast<size_t>(length) * 2);
-}
-
-void hex_asc_u(const uint8_t *hex, uint8_t *asc, uint32_t length) {
-    HexUtil_BytesToHex(reinterpret_cast<char *>(asc), hex, length);
-}
-
-uint32_t TriDesEncrypt(uint8_t *key, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t TriDesEncrypt(const uint8_t *key, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
     for (int32_t i = 0; i < Data_len; i += 8) {
         uint8_t block[8] = {};
-        memcpy(block, data + i, std::min(8, Data_len - i));
+        memcpy(block, data + i, qmin(8, Data_len - i));
         TripeDES_MKBlockCrypt(destin + i, 0, block, key, 16);
     }
     return 0;
 }
 
-uint32_t TriDesDecrypt(uint8_t *key, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t TriDesDecrypt(const uint8_t *key, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
     for (int32_t i = 0; i < Data_len; i += 8) {
         uint8_t block[8] = {};
-        memcpy(block, data + i, std::min(8, Data_len - i));
+        memcpy(block, data + i, qmin(8, Data_len - i));
         TripeDES_MKBlockCrypt(destin + i, 1, block, key, 16);
     }
     return 0;
 }
 
-uint32_t TriDesEncryptCBC(uint8_t *key, int32_t key_len, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t TriDesEncryptCBC(const uint8_t *key, int32_t key_len, uint8_t *initdata, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
     uint8_t Fixchar = 0x80;
     uint8_t cipher[1024] = {0};
     int32_t i, j;
@@ -59,7 +49,7 @@ uint32_t TriDesEncryptCBC(uint8_t *key, int32_t key_len, uint8_t *initdata, uint
     return 0;
 }
 
-uint32_t FullTripleCBC(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t FullTripleCBC(const uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
     uint8_t keya[60], keyb[60];
     uint8_t Fixchar = 0x80;
     uint8_t destin1[20];
@@ -91,7 +81,7 @@ uint32_t FullTripleCBC(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t D
     return 0;
 }
 
-uint32_t SingleLastTriple(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t SingleLastTriple(const uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
     uint8_t keya[60], keyb[60];
     uint8_t Fixchar = 0x80;
     uint8_t destin1[20];
@@ -127,7 +117,7 @@ uint32_t SingleLastTriple(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_
 }
 
 // 计算MAC码
-uint32_t MacCode(uint8_t *key, int32_t nLenKey, uint8_t *data, int32_t nLenData, uint8_t *initdata, uint8_t *mac) {
+uint32_t MacCode(const uint8_t *key, int32_t nLenKey, uint8_t *data, int32_t nLenData, uint8_t *initdata, uint8_t *mac) {
     uint8_t keya[60], keyb[60];
     uint8_t Fixchar = 0x80;
     uint8_t destin[20];
@@ -167,7 +157,7 @@ uint32_t MacCode(uint8_t *key, int32_t nLenKey, uint8_t *data, int32_t nLenData,
     return 0;
 }
 
-uint32_t iMacCBC(uint8_t *pbKey, uint8_t bAlg, uint8_t *pbData, uint32_t ulDataLen, uint8_t *pbInitVector, uint8_t *pbMac) {
+uint32_t iMacCBC(const uint8_t *pbKey, uint8_t bAlg, uint8_t *pbData, uint32_t ulDataLen, uint8_t *pbInitVector, uint8_t *pbMac) {
     if (bAlg == 1)
         FullTripleCBC(pbKey, pbInitVector, pbData, ulDataLen, pbMac);
     else {
@@ -176,7 +166,7 @@ uint32_t iMacCBC(uint8_t *pbKey, uint8_t bAlg, uint8_t *pbData, uint32_t ulDataL
     return 0;
 }
 
-uint32_t TriDesEncryptCBC(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t TriDesEncryptCBC(const uint8_t *key, uint8_t *initdata, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
     uint8_t Fixchar = 0x80;
     uint8_t cipher[1024] = {0};
     int32_t i, j;
@@ -184,7 +174,8 @@ uint32_t TriDesEncryptCBC(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_
     int32_t data_b = Data_len % 8;
 
     for (i = 0; i < data_a; i++) {
-        for (j = 0; j < 8; j++) initdata[j] = initdata[j] ^ data[i * 8 + j];
+        for (j = 0; j < 8; j++)
+            initdata[j] = initdata[j] ^ data[i * 8 + j];
         TriDesEncrypt(key, initdata, 8, initdata);
         memcpy(cipher + i * 8, initdata, 8);
     }
@@ -193,7 +184,7 @@ uint32_t TriDesEncryptCBC(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_
     return 0;
 }
 
-uint32_t PBOC_MAC(uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
+uint32_t PBOC_MAC(const uint8_t *key, uint8_t *initdata, uint8_t *data, int32_t Data_len, uint8_t *destin) {
     uint8_t keya[60];
     uint8_t Fixchar = 0x80;
     uint8_t destin1[20];

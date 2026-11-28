@@ -32,8 +32,7 @@ size_t HexUtil_HexToBytes(uint8_t *oBytes, const char *iHex, size_t iHexSize) {
 }
 
 size_t HexUtil_BytesToHex(char *oHex, const uint8_t *iBytes, size_t iBytesSize) {
-    if (!oHex || (!iBytes && iBytesSize))
-        return 0;
+    if (!oHex || (!iBytes && iBytesSize)) return 0;
     static constexpr char bytesHexMap[] = "0123456789ABCDEF";
     // 从后向前扩展，允许输入与输出使用同一缓冲区，避免覆盖尚未读取的字节。
     for (size_t i = iBytesSize; i > 0; --i) {

@@ -20,7 +20,7 @@ uint32_t CREADER::dwInstall_FM1280_JAVA(uint8_t bSafeLevel) {
     cErrInfo[0] = '\0';
     char cErrTxt[512];
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInstall_FM1280_JAVA:");
+    cModuleName = "dwInstall_FM1280_JAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_FM1280_JAVA", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -98,7 +98,7 @@ uint32_t CREADER::dwInitDC_FM_JAVA(uint8_t bSafeLevel) {
     char cErrInfo[1024] = {0};
     char cErrTxt[1024] = {0};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "dwInitDC_FM_JAVA:");
+    cModuleName = "dwInitDC_FM_JAVA:";
     sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC_FM_JAVA", "");
     fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 

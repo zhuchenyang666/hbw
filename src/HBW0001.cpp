@@ -1,5 +1,4 @@
 #include "HBW0001.h"
-#include <cstdint>
 #include <cstdio>
 #include "CCommFuntion.h"
 #include "CDefineFile.h"
@@ -7,14 +6,9 @@
 #include "CardCrypto.h"
 #include "READER.h"
 
-// #if defined(_MSC_VER) && defined(_M_IX86)
-// // Preserve the public name while retaining the x86 __stdcall ABI.
-// #pragma comment(linker, "/EXPORT:MakeCard_Run=_MakeCard_Run@32")
-// #endif
+constexpr size_t MAX_BUF_SIZE = 1024;
 
-static constexpr size_t MAX_BUF_SIZE = 1024;
-
-static int32_t __stdcall MakeCard_PersonalIC(CREADER &Card, const char *pData, const char *pDataRFU, char *pDataRecv, char *cErrTxt) {
+static int32_t MakeCard_PersonalIC(CREADER &Card, const char *pData, const char *pDataRFU, char *pDataRecv, char *cErrTxt) {
     int32_t nDataLen = 0;
     uint32_t dwRet = 0;
     uint8_t bSafeLevel = 1;
@@ -22,7 +16,7 @@ static int32_t __stdcall MakeCard_PersonalIC(CREADER &Card, const char *pData, c
     uint8_t pbData[19856]{};
     uint8_t ptempdata_hex[19856]{};
     char ptempdata_asc[19856]{};
-    char cModuleName[512]{};
+    const char *cModuleName = "MakeCard_Personal";
     char cErrInfo[1024]{};
     uint8_t IC_Data[19856]{};
     uint32_t dwLen = 0;
@@ -36,7 +30,6 @@ static int32_t __stdcall MakeCard_PersonalIC(CREADER &Card, const char *pData, c
     uint8_t pData6[10000]{};
     uint8_t pData7[10000]{};
 
-    strcpy_s(cModuleName, sizeof(cModuleName), "MakeCard_Personal");
     strcpy_s(cErrTxt, MAX_BUF_SIZE, "MakeCard_Personal");
     Card.fnWriteLogType(Card.m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
@@ -59,30 +52,30 @@ static int32_t __stdcall MakeCard_PersonalIC(CREADER &Card, const char *pData, c
     pData = ptempdata_asc;
 
     // 获取卡片个人化数据
-    dwRet = Card.dwGetCardData_JN((char *)pData, nDataLen, pData1, pData2, pData3, pData4, pData5, pData6, pData7);
+    dwRet = Card.dwGetCardData_JN((char *) pData, nDataLen, pData1, pData2, pData3, pData4, pData5, pData6, pData7);
     if (dwRet != 0)
         return dwRet;
 
     // 借记应用
-    Card.bGetTag_ZY1(pData1, strlen((char *)pData1));
+    Card.bGetTag_ZY1(pData1, strlen((char *) pData1));
 
     // 电子现金
-    Card.bGetTag_ZY2(pData2, strlen((char *)pData2));
+    Card.bGetTag_ZY2(pData2, strlen((char *) pData2));
 
     // 非接应用
-    Card.bGetTag_ZY3(pData3, strlen((char *)pData3));
+    Card.bGetTag_ZY3(pData3, strlen((char *) pData3));
 
     // 国密借记应用
-    Card.bGetTag_ZY4(pData4, strlen((char *)pData4));
+    Card.bGetTag_ZY4(pData4, strlen((char *) pData4));
 
     // 国密电子现金
-    Card.bGetTag_ZY5(pData5, strlen((char *)pData5));
+    Card.bGetTag_ZY5(pData5, strlen((char *) pData5));
 
     // 国密非接触应用
-    Card.bGetTag_ZY6(pData6, strlen((char *)pData6));
+    Card.bGetTag_ZY6(pData6, strlen((char *) pData6));
 
     // 小额支付扩展应用
-    Card.bGetTag_ZY7(pData7, strlen((char *)pData7));
+    Card.bGetTag_ZY7(pData7, strlen((char *) pData7));
 
     Card.bGetDGI();
 
@@ -288,7 +281,7 @@ static int32_t __stdcall MakeCard_PersonalIC(CREADER &Card, const char *pData, c
     return EXEC_SUCCESS;
 }
 
-int32_t __stdcall MakeCard_Run(
+int32_t MakeCard_Run(
     const char *cWorkData, int32_t nChannelID,
     WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog,
     const char *pData, const char *pDataRFU,
@@ -298,7 +291,7 @@ int32_t __stdcall MakeCard_Run(
     const char *cModuleName = "MakeCard_Run";
 
     // 输出错误信息描述变量
-    char cErrInfo[1024]{};
+    char cErrInfo[MAX_BUF_SIZE]{};
 
     // 函数执行状态接收变量
     int32_t dwRet = 0;
@@ -308,7 +301,6 @@ int32_t __stdcall MakeCard_Run(
 
     // 执行读卡器指令的回调函数接口指针
     Card.fnCardCommand = pWriteCard;
-
     // 写日志回调函数接口指针
     Card.fnWriteLogType = pWriteLog;
     Card.m_hsm.fnWriteLogType = pWriteLog;
@@ -317,7 +309,7 @@ int32_t __stdcall MakeCard_Run(
     Card.m_nChannelHandle = nChannelID;
     Card.m_hsm.m_nChannelHandle = nChannelID;
 
-    strcpy_s(cErrTxt, MAX_BUF_SIZE, "MakeCard_Run");
+    strcpy_s(cErrTxt, MAX_BUF_SIZE, cModuleName);
     Card.fnWriteLogType(Card.m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
 
     // 获取连接类型，0：不连接机密级，1:连接加密机但不更改生命周期及PUTKEY, 2：连接加密机，修改生命周期，putkey
@@ -352,6 +344,6 @@ int32_t __stdcall MakeCard_Run(
     return dwRet;
 }
 
-int32_t __stdcall MakeCard_Run_Local(WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog, const char *pData, char *cErrTxt) {
+int32_t MakeCard_Run_Local(WRITECARDTYPE pWriteCard, WRITELOGTYPE pWriteLog, const char *pData, char *cErrTxt) {
     return MakeCard_Run(nullptr, 0, pWriteCard, pWriteLog, pData, nullptr, nullptr, cErrTxt);
 }

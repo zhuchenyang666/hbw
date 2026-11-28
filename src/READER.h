@@ -141,26 +141,28 @@ public:
 
     uint32_t dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuffer);
 
-
     char szAID[512]{};
+    //写日志回调函数
     WRITELOGTYPE fnWriteLogType{};
+    //写卡回调函数
     WRITECARDTYPE fnCardCommand{};
+    //加密机
     CHSMInterface m_hsm;
     char cWorkData[128]{};
     char szHsmFile[1054]{};
-    char szAppName[512] = "server";
-    char szKeyName[512] = "ConnectType";
-    char szHsmName[512] = "\\hsm.ini";
+    const char *szAppName = "server";
+    const char *szKeyName = "ConnectType";
+    const char *szHsmName = "\\hsm.ini";
 
-    int32_t iConnectType{0};
-    int32_t iSockId{0};
+    uint32_t iConnectType{0};
+    uint32_t iSockId{0};
     char szKeyData[512]{};
-    char szTranKey[512] = "298A1C61322FBC61F131CD67E0252FBF";
-    char szTranGMKey[512] = "D5870656A69F4B2E7370FACB02B3A1F1"; // 305567386FE681846BD9494786E93F19
+    const char *szTranKey = "298A1C61322FBC61F131CD67E0252FBF";
+    const char *szTranGMKey = "D5870656A69F4B2E7370FACB02B3A1F1"; // 305567386FE681846BD9494786E93F19
     char szEncCipher[512]{};
     char szMacCipher[512]{};
     char szDekCipher[512]{};
-    uint8_t pbKmc[512] = "404142434445464748494A4B4C4D4E4F";
+    const char *pbKmc = "404142434445464748494A4B4C4D4E4F";
     uint8_t pbCardKeyEnc[512]{};
     uint8_t pbCardKeyMac[512]{};
     uint8_t pbCardKeyDek[512]{};
@@ -177,7 +179,7 @@ public:
     bool bIsAuth{false};
     bool bIsUDK{false};
     uint8_t pbInitVec[512]{};
-    int32_t iChipType{0};
+    uint32_t iChipType{0};
     uint8_t bVersion{0};
     char szISD[512] = "A000000003000000";
     uint8_t m_pbAID[5][512]{};
@@ -448,24 +450,24 @@ public:
     // 国密算法 ic卡公钥
     char DGI8403[1024]{};
 
-    uint8_t pbMkenc[512] = "404142434445464748494A4B4C4D4E4F";
-    uint8_t pbMkmac[512] = "404142434445464748494A4B4C4D4E4F";
-    uint8_t pbMkdek[512] = "404142434445464748494A4B4C4D4E4F";
+    const char *pbMkenc = "404142434445464748494A4B4C4D4E4F";
+    const char *pbMkmac = "404142434445464748494A4B4C4D4E4F";
+    const char *pbMkdek = "404142434445464748494A4B4C4D4E4F";
     char szInstitutionID[6]{};
     char szProductID[8]{};
     char szDateID[9]{};
     int32_t nTag57Type{};
     int32_t nDataLenIn{0}, nDataLenOut{0};
     int32_t nPubModulus{0};
-    char cModuleName[512]{};
+    // 当前操作名。由各业务入口赋值，CardCommand 等子函数沿用上层名字，供日志归属用。
+    // 初值必须是空串指针而不是 nullptr，否则未赋值路径会把空指针传给日志回调。
+    const char *cModuleName = "";
     char DCTag9F38[512]{};
 
     //	char	ECTag93[512];
     int32_t nKeyCls{1};
     int32_t nKeyIdx{0x21}; // 中行生产密钥索引为0x21
 private:
-    // 仅允许独立基准测试创建栈对象，不开放生产代码的构造入口。
-    friend struct ReaderBenchmarkAccess;
     CREADER();
-    virtual ~CREADER();
+    ~CREADER();
 };
