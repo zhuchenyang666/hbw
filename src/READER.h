@@ -485,5 +485,5 @@ public:
     //	char	ECTag93[512];
     int32_t KeyCls_{1};
     int32_t nKeyIdx{0x21}; // 中行生产密钥索引为0x21
-    std::unique_ptr<CHSMInterface> Hsm_; //加密机 ConnectType != 0 才创建
+    std::unique_ptr<CHSMInterface> Hsm_; // 加密机对象在 ConnectType != 0 时按需创建
 };
