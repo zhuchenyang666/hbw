@@ -12,13 +12,10 @@ uint32_t CREADER::dwInstall_HD01Plus293_JAVA(uint8_t bSafeLevel) {
     char pbRecvBuf[1024];
     char szTemp[1024];
 
-    char cErrInfo[512];
-    cErrInfo[0] = '\0';
-    char cErrTxt[512];
+    char cInfo[512];
 
-    cModuleName = "dwInstall_HD01Plus293_JAVA:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_HD01Plus293_JAVA", "");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInstall_HD01Plus293_JAVA", "");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -55,13 +52,13 @@ uint32_t CREADER::dwInstall_HD01Plus293_JAVA(uint8_t bSafeLevel) {
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL DATA AID
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F) / 2, Tag4F);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F_) / 2, Tag4F_);
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // Install AID
     strcpy_s(szTemp, sizeof(szTemp), "06A0000003330107A0000003330101");
     bSendBufLen = strlen(szTemp);
-    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02llX%s", strlen(Tag4F + 4) / 2, Tag4F + 4);
+    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02llX%s", strlen(Tag4F_ + 4) / 2, Tag4F_ + 4);
     strcat_s(szTemp, sizeof(szTemp), "010004C902F30B00");
     bSendBufLen = strlen(szTemp);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E60C00%02x%s", bSendBufLen / 2, szTemp);
@@ -95,13 +92,10 @@ uint32_t CREADER::dwInstall_HDV0198_JAVA(uint8_t bSafeLevel) {
     char pbRecvBuf[1024];
     char szTemp[1024];
 
-    char cErrInfo[512];
-    cErrInfo[0] = '\0';
-    char cErrTxt[512];
+    char cInfo[512];
 
-    cModuleName = "dwInstall_HDV0198_JAVA:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_HDV0198_JAVA");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInstall_HDV0198_JAVA");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -138,13 +132,13 @@ uint32_t CREADER::dwInstall_HDV0198_JAVA(uint8_t bSafeLevel) {
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL DATA AID
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F) / 2, Tag4F);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F_) / 2, Tag4F_);
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // Install AID
     strcpy_s(szTemp, sizeof(szTemp), "0DF16865640065636170706C65740EF16865640065636170706C657401");
     bSendBufLen = strlen(szTemp);
-    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02llX%s", strlen(Tag4F + 4) / 2, Tag4F + 4);
+    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02llX%s", strlen(Tag4F_ + 4) / 2, Tag4F_ + 4);
     strcat_s(szTemp, sizeof(szTemp), "010004C902F30B00");
     bSendBufLen = strlen(szTemp);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E60C00%02x%s", bSendBufLen / 2, szTemp);
@@ -180,13 +174,10 @@ uint32_t CREADER::dwInstall_PRO_V33B0(uint8_t bSafeLevel) {
     char pbRecvBuf[1024];
     char szTemp[1024];
 
-    char cErrInfo[512];
-    cErrInfo[0] = '\0';
-    char cErrTxt[512];
+    char cInfo[512];
 
-    cModuleName = "dwInstall_PRO_V33B0:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_PRO_V33B0");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInstall_PRO_V33B0");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -223,13 +214,13 @@ uint32_t CREADER::dwInstall_PRO_V33B0(uint8_t bSafeLevel) {
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL DATA AID
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F) / 2, Tag4F);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F_) / 2, Tag4F_);
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // Install AID
     strcpy_s(szTemp, sizeof(szTemp), "0DF16865640065636170706C65740EF16865640065636170706C657401");
     bSendBufLen = strlen(szTemp);
-    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02llX%s", strlen(Tag4F + 4) / 2, Tag4F + 4);
+    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02llX%s", strlen(Tag4F_ + 4) / 2, Tag4F_ + 4);
     strcat_s(szTemp, sizeof(szTemp), "010004C902F30B00");
     bSendBufLen = strlen(szTemp);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E60C00%02x%s", bSendBufLen / 2, szTemp);
@@ -263,15 +254,12 @@ uint32_t CREADER::dwInstall_HDV3250_JAVA(uint8_t bSafeLevel) {
     char pbRecvBuf[1024];
     char szTemp[1024];
 
-    char cErrInfo[1024];
-    cErrInfo[0] = '\0';
-    char cErrTxt[1024];
+    char cInfo[1024];
 
-    cModuleName = "dwInstall_HD3250:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_HD3250");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInstall_HD3250");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    strcpy_s(szAID, sizeof(szAID), &Tag4F[4]);
+    strcpy_s(AID_, sizeof(AID_), &Tag4F_[4]);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -308,13 +296,13 @@ uint32_t CREADER::dwInstall_HDV3250_JAVA(uint8_t bSafeLevel) {
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL DATA AID
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F) / 2, Tag4F);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02llx%s", strlen(Tag4F_) / 2, Tag4F_);
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // Install AID
     strcpy_s(szTemp, sizeof(szTemp), "0DF16865640065636170706C65740EF16865640065636170706C657401");
     bSendBufLen = strlen(szTemp);
-    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%s", &Tag4F[2]);
+    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%s", &Tag4F_[2]);
     strcat_s(szTemp, sizeof(szTemp), "010002C90000");
     bSendBufLen = strlen(szTemp);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E60C00%02x%s", bSendBufLen / 2, szTemp);
@@ -343,14 +331,12 @@ uint32_t CREADER::dwInitDC_HD175_JAVA(uint8_t bSafeLevel) {
     char pbSendBuf[1024] = {0};
     char pbRecvBuf[1024] = {0};
 
-    char cErrInfo[1024] = {0};
-    char cErrTxt[1024] = {0};
+    char cInfo[1024] = {0};
 
-    cModuleName = "dwInitDC:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInitDC");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "00A40400%02llx%s", strlen(Tag4F) / 2 - 2, Tag4F + 4);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "00A40400%02llx%s", strlen(Tag4F_) / 2 - 2, Tag4F_ + 4);
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet != 0x0)
         return dwRet;
@@ -361,284 +347,284 @@ uint32_t CREADER::dwInitDC_HD175_JAVA(uint8_t bSafeLevel) {
 
     dwGetSecureDGI();
 
-    dwRet = dwStroeData(DGI0101);
+    dwRet = dwStroeData(DGI0101_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0102);
+    dwRet = dwStroeData(DGI0102_);
     if (dwRet != 0x0)
         return dwRet;
 
-    if (strlen(DGI0201) > 6) {
-        dwRet = dwStroeData(DGI0201);
+    if (strlen(DGI0201_) > 6) {
+        dwRet = dwStroeData(DGI0201_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    if (strlen(DGI0202) > 6) {
-        dwRet = dwStroeData(DGI0202);
+    if (strlen(DGI0202_) > 6) {
+        dwRet = dwStroeData(DGI0202_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    if (strlen(DGI0203) > 6) {
-        dwRet = dwStroeData(DGI0203);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-
-    if (strlen(DGI0204) > 6) {
-        dwRet = dwStroeData(DGI0204);
+    if (strlen(DGI0203_) > 6) {
+        dwRet = dwStroeData(DGI0203_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0205) > 6) {
-        dwRet = dwStroeData(DGI0205);
+    if (strlen(DGI0204_) > 6) {
+        dwRet = dwStroeData(DGI0204_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0206) > 6) {
-        dwRet = dwStroeData(DGI0206);
+    if (strlen(DGI0205_) > 6) {
+        dwRet = dwStroeData(DGI0205_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0301) > 6) {
-        dwRet = dwStroeData(DGI0301);
+    if (strlen(DGI0206_) > 6) {
+        dwRet = dwStroeData(DGI0206_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0302) > 6) {
-        dwRet = dwStroeData(DGI0302);
+    if (strlen(DGI0301_) > 6) {
+        dwRet = dwStroeData(DGI0301_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0303) > 6) {
-        dwRet = dwStroeData(DGI0303);
+    if (strlen(DGI0302_) > 6) {
+        dwRet = dwStroeData(DGI0302_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0304) > 6) {
-        dwRet = dwStroeData(DGI0304);
+    if (strlen(DGI0303_) > 6) {
+        dwRet = dwStroeData(DGI0303_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0305) > 6) {
-        dwRet = dwStroeData(DGI0305);
+    if (strlen(DGI0304_) > 6) {
+        dwRet = dwStroeData(DGI0304_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    dwRet = dwStroeData(DGI0401);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0402);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0403);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0404);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0405);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0406);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0407);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    if (strlen(DGI0501) > 6) {
-        dwRet = dwStroeData(DGI0501);
+    if (strlen(DGI0305_) > 6) {
+        dwRet = dwStroeData(DGI0305_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0502) > 6) {
-        dwRet = dwStroeData(DGI0502);
+    dwRet = dwStroeData(DGI0401_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI0402_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI0403_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI0404_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI0405_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI0406_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI0407_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    if (strlen(DGI0501_) > 6) {
+        dwRet = dwStroeData(DGI0501_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0503) > 6) {
-        dwRet = dwStroeData(DGI0503);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    if (strlen(DGI0504) > 6) {
-        dwRet = dwStroeData(DGI0504);
+    if (strlen(DGI0502_) > 6) {
+        dwRet = dwStroeData(DGI0502_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0505) > 6) {
-        dwRet = dwStroeData(DGI0505);
+    if (strlen(DGI0503_) > 6) {
+        dwRet = dwStroeData(DGI0503_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    if (strlen(DGI0504_) > 6) {
+        dwRet = dwStroeData(DGI0504_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0506) > 6) {
-        dwRet = dwStroeData(DGI0506);
+    if (strlen(DGI0505_) > 6) {
+        dwRet = dwStroeData(DGI0505_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0507) > 6) {
-        dwRet = dwStroeData(DGI0507);
+    if (strlen(DGI0506_) > 6) {
+        dwRet = dwStroeData(DGI0506_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    dwRet = dwStroeData(DGI0D01);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0E01);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9200);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9104);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9203);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9207);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9103);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9102);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8201);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8202);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8203);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8204);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8205);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    if (strlen(DGIA001) > 6) {
-        dwRet = dwStroeData(DGIA001);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    if (strlen(DGI8020) > 6) {
-        dwRet = dwSecureStroeData(DGI8020);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    if (strlen(DGI9020) > 6) {
-        dwRet = dwStroeData(DGI9020);
+    if (strlen(DGI0507_) > 6) {
+        dwRet = dwStroeData(DGI0507_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    dwRet = dwSecureStroeData(DGI8000);
+    dwRet = dwStroeData(DGI0D01_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9000);
+    dwRet = dwStroeData(DGI0E01_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9200_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9104_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9203_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9207_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9103_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9102_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8201_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8202_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8203_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8204_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8205_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    if (strlen(DGIA001_) > 6) {
+        dwRet = dwStroeData(DGIA001_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    if (strlen(DGI8020_) > 6) {
+        dwRet = dwSecureStroeData(DGI8020_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    if (strlen(DGI9020_) > 6) {
+        dwRet = dwStroeData(DGI9020_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+
+    dwRet = dwSecureStroeData(DGI8000_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9000_);
     if (dwRet != 0x0)
         return dwRet;
     // 国密
-    DGI9201[1] = 0x32;
-    DGI9201[2] = 0x31;
-    DGI9201[3] = 0x30;
-    dwRet = dwStroeData(DGI9201);
+    DGI9201_[1] = 0x32;
+    DGI9201_[2] = 0x31;
+    DGI9201_[3] = 0x30;
+    dwRet = dwStroeData(DGI9201_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9105[1] = 0x31;
-    DGI9105[2] = 0x30;
-    DGI9105[3] = 0x35;
-    dwRet = dwStroeData(DGI9105);
+    DGI9105_[1] = 0x31;
+    DGI9105_[2] = 0x30;
+    DGI9105_[3] = 0x35;
+    dwRet = dwStroeData(DGI9105_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9303[1] = 0x32;
-    DGI9303[2] = 0x30;
-    DGI9303[3] = 0x34;
-    dwRet = dwStroeData(DGI9303);
+    DGI9303_[1] = 0x32;
+    DGI9303_[2] = 0x30;
+    DGI9303_[3] = 0x34;
+    dwRet = dwStroeData(DGI9303_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9307[1] = 0x32;
-    DGI9307[2] = 0x30;
-    DGI9307[3] = 0x38;
-    dwRet = dwStroeData(DGI9307);
+    DGI9307_[1] = 0x32;
+    DGI9307_[2] = 0x30;
+    DGI9307_[3] = 0x38;
+    dwRet = dwStroeData(DGI9307_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI8100[1] = 0x36;
-    DGI8100[2] = 0x30;
-    DGI8100[3] = 0x31;
-    dwRet = dwSecureStroeData(DGI8100);
+    DGI8100_[1] = 0x36;
+    DGI8100_[2] = 0x30;
+    DGI8100_[3] = 0x31;
+    dwRet = dwSecureStroeData(DGI8100_);
     if (dwRet != 0x0)
         return dwRet;
 
-    // 	if (strlen(DGI8401) >6)
+    // 	if (strlen(DGI8401_) >6)
     // 	{
-    // 		dwRet = dwStroeData(DGI8401);
+    // 		dwRet = dwStroeData(DGI8401_);
     // 		if (dwRet != 0x0)	return dwRet;
     // 	}
 
-    if (strlen(DGI8010) > 16) {
-        dwRet = dwSecureStroeData(DGI8010);
+    if (strlen(DGI8010_) > 16) {
+        dwRet = dwSecureStroeData(DGI8010_);
         if (dwRet != 0x0)
             return dwRet;
 
-        dwRet = dwStroeData(DGI9010);
+        dwRet = dwStroeData(DGI9010_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    DGI8001[1] = 0x30;
-    DGI8001[2] = 0x33;
-    DGI8001[3] = 0x30;
-    dwRet = dwSecureStroeData(DGI8001);
+    DGI8001_[1] = 0x30;
+    DGI8001_[2] = 0x33;
+    DGI8001_[3] = 0x30;
+    dwRet = dwSecureStroeData(DGI8001_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9001[1] = 0x30;
-    DGI9001[2] = 0x33;
-    DGI9001[3] = 0x30;
-    dwRet = dwStroeData(DGI9001);
+    DGI9001_[1] = 0x30;
+    DGI9001_[2] = 0x33;
+    DGI9001_[3] = 0x30;
+    dwRet = dwStroeData(DGI9001_);
     if (dwRet != 0x0)
         return dwRet;
 

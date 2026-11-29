@@ -4,132 +4,119 @@
 #include "HSMInterface.h"
 #include "CDefineFile.h"
 #include "CardCrypto.h"
+#include "CCommFuntion.h"
 #include "HexUtil.h"
 
+CHSMInterface::CHSMInterface(WRITELOG_PTR writeLog, uint64_t channelHandle, char *errTxt)
+    : fnWriteLog_(writeLog), ErrTxt_(errTxt), ChannelHandle_(channelHandle) {
+}
+
+bool CHSMInterface::LoadConfig(const char *configPath) {
+    Port_ = GetPrivateProfileIntA(CONFIG_SECTION_SERVER, CONFIG_KEY_HSM_PORT, 0, configPath);
+    GetPrivateProfileStringA(CONFIG_SECTION_SERVER, CONFIG_KEY_HSM_IP, "127.0.0.1", IP_, sizeof(IP_), configPath);
+
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, "Load HSM config succeeded", ErrTxt_);
+    return true;
+}
 
 int32_t CHSMInterface::dwHsmConnect() {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
-    uint32_t dwRet = 0;
+    char cInfo[MAX_BUF_SIZE];
 
-    char szHsmFile[1024] = {0};
-    char szHsmName[] = "\\Hsm.ini";
-    char szAppName[] = "server";
-    char szKeyName[] = "ConnectType";
-    const char *cModuleName = "";
-
-    cModuleName = "dwHsmConnect:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "dwHsmConnect");
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
-
-    if (GetModuleFileNameA(GetCurrentModule(), szHsmFile, sizeof(szHsmFile))) {
-        *strrchr(szHsmFile, '\\') = '\0';
-        strcat_s(szHsmFile, sizeof(szHsmFile), szHsmName);
-    } else {
-        sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "获取当前制卡库路径失败！");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
-        return 0;
-    }
-
-    m_Port = GetPrivateProfileInt(szAppName, "port", 0, szHsmFile);
-    dwRet = GetPrivateProfileString(szAppName, "MAIN", 0, m_ip, sizeof(m_ip), szHsmFile);
+    sprintf_s(cInfo, MAX_BUF_SIZE, "%s", "dwHsmConnect");
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     uint16_t version = MAKEWORD(1, 1);
     WSADATA wsaData;
 
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "Server IP:%s Server Port:%d", m_ip, m_Port);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Server IP:%s Server Port:%d", IP_, Port_);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     if (WSAStartup(version, &wsaData) != 0) {
-        sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "WSAStartup FAIL");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+        sprintf_s((char *) cInfo, sizeof(cInfo), "%s", "WSAStartup FAIL");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
         return -1;
     }
 
-    m_Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // ? IP
+    Socket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // ? IP
 
-    if (m_Socket == INVALID_SOCKET) {
-        sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "socket HANDLE == SOCKET_ERROR");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    if (Socket_ == INVALID_SOCKET) {
+        sprintf_s((char *) cInfo, sizeof(cInfo), "%s", "socket HANDLE == SOCKET_ERROR");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
         WSACleanup();
         return -2;
     }
 
     int32_t on = 1;
-    if (setsockopt(m_Socket, SOL_SOCKET, SO_REUSEADDR, (const char *) &on, sizeof(on)) == -1) {
-        sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "setsockopt FAIL");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
-        closesocket(m_Socket);
-        m_Socket = INVALID_SOCKET;
+    if (setsockopt(Socket_, SOL_SOCKET, SO_REUSEADDR, (const char *) &on, sizeof(on)) == -1) {
+        sprintf_s((char *) cInfo, sizeof(cInfo), "%s", "setsockopt FAIL");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
+        closesocket(Socket_);
+        Socket_ = INVALID_SOCKET;
         WSACleanup();
         return -3;
     }
 
     SOCKADDR_IN serverInfo;
     serverInfo.sin_family = AF_INET;
-    serverInfo.sin_addr.s_addr = inet_addr(m_ip);
-    serverInfo.sin_port = htons(m_Port);
+    serverInfo.sin_addr.s_addr = inet_addr(IP_);
+    serverInfo.sin_port = htons(Port_);
 
-    int32_t rVal = connect(m_Socket, reinterpret_cast<const sockaddr *>(&serverInfo), sizeof(serverInfo));
+    int32_t rVal = connect(Socket_, reinterpret_cast<const sockaddr *>(&serverInfo), sizeof(serverInfo));
     if (rVal == SOCKET_ERROR) {
-        closesocket(m_Socket);
-        m_Socket = INVALID_SOCKET;
+        closesocket(Socket_);
+        Socket_ = INVALID_SOCKET;
         WSACleanup();
 
-        sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "Connect server Fail");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+        sprintf_s((char *) cInfo, sizeof(cInfo), "%s", "Connect server Fail");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
         return -4;
     }
 
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "Connect server success");
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *) cInfo, sizeof(cInfo), "%s", "Connect server success");
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     return 1;
 }
 
 uint32_t CHSMInterface::dwHsmDisconnect() {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
-    const char *cModuleName = "";
+    char cInfo[1024]{};
 
-    cModuleName = "dwHsmDisconnect:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "dwHsmDisconnect");
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "%s", "dwHsmDisconnect");
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    if (m_Socket == INVALID_SOCKET) {
-        sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "DisConnect server success");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    if (Socket_ == INVALID_SOCKET) {
+        sprintf_s(cInfo, sizeof(cInfo), "%s", "DisConnect server success");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
         return 0;
     }
 
-    shutdown(m_Socket, 0);
+    shutdown(Socket_, 0);
 
-    closesocket(m_Socket);
+    closesocket(Socket_);
     WSACleanup();
 
-    m_Socket = INVALID_SOCKET;
+    Socket_ = INVALID_SOCKET;
 
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "%s", "DisConnect server success");
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *) cInfo, sizeof(cInfo), "%s", "DisConnect server success");
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     return 0;
 }
 
 int32_t CHSMInterface::SendDataToHost(uint8_t *cDataBuff, int32_t iDataLen) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char logdata[2048] = {0};
 
     HexUtil_BytesToHex(logdata, cDataBuff, iDataLen / 2);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "SendDataToHSM: [%s]", logdata);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "SendDataToHSM: [%s]", logdata);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    if (send(m_Socket, (const char *) cDataBuff, iDataLen, 0) != iDataLen) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "SendDataToHSM FAIL", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    if (send(Socket_, (const char *) cDataBuff, iDataLen, 0) != iDataLen) {
+        sprintf_s(cInfo, sizeof(cInfo), "SendDataToHSM FAIL", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
         return 0;
     }
 
@@ -137,37 +124,35 @@ int32_t CHSMInterface::SendDataToHost(uint8_t *cDataBuff, int32_t iDataLen) {
 }
 
 int32_t CHSMInterface::RecvDataFromHost(uint8_t *cDataBuff, int32_t &iDataLen) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
 
-    memset(m_resvbuffer, 0, sizeof(m_resvbuffer));
+    memset(resvbuffer_, 0, sizeof(resvbuffer_));
 
-    if ((iDataLen = recv(m_Socket, m_resvbuffer, sizeof(m_resvbuffer), 0)) < 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "RecvDataFromHSM FAIL", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    if ((iDataLen = recv(Socket_, resvbuffer_, sizeof(resvbuffer_), 0)) < 0) {
+        sprintf_s(cInfo, sizeof(cInfo), "RecvDataFromHSM FAIL", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
         return 0;
     }
 
     char logdata[2048] = {0};
-    HexUtil_BytesToHex(logdata, (uint8_t *) m_resvbuffer, iDataLen / 2);
+    HexUtil_BytesToHex(logdata, (uint8_t *) resvbuffer_, iDataLen / 2);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "RecvDataFromHSM:[%s]", logdata);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "RecvDataFromHSM:[%s]", logdata);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    memcpy(cDataBuff, m_resvbuffer, iDataLen);
+    memcpy(cDataBuff, resvbuffer_, iDataLen);
 
     return iDataLen;
 }
 
 int32_t CHSMInterface::iKmc_init(char szKeyType, char *szDiversePAN, char *szKmcCipher) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szSvrCode[] = "58313032";
     char szRespOK[] = "X200";
     char szKeyValue[512] = {0};
-    char szAppName[512] = {0};
+    char AppName[512] = {0};
     char szKeyVaultFile[1024] = {0};
     uint8_t pbTemp[2048] = {0};
 
@@ -175,47 +160,45 @@ int32_t CHSMInterface::iKmc_init(char szKeyType, char *szDiversePAN, char *szKmc
     int32_t iSendLen = 0;
     int32_t iRecvLen = 0;
 
-    cModuleName = "iKmc_init:";
-
     if (GetModuleFileNameA(GetCurrentModule(), szKeyVaultFile, sizeof(szKeyVaultFile))) {
         *strrchr(szKeyVaultFile, '\\') = '\0';
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEYVAULTNAME);
-        strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), strKMC_Index);
+        strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KeyVaultKMCIndex_);
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KMCSUFFIX);
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "目录配置文件路径为：%s", szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "目录配置文件路径为：%s", szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取制卡库目录失败", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取制卡库目录失败", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 1;
     }
 
     if (szKeyType == '0' || szKeyType == '2') {
         strcpy_s(szRecvBuf, sizeof(szRecvBuf), ENCRYPTKEY);
-        strcpy_s(szAppName, sizeof(szAppName), "ZEK");
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "密钥类型为ZEK:%c", szKeyType);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        strcpy_s(AppName, sizeof(AppName), "ZEK");
+        sprintf_s(cInfo, sizeof(cInfo), "密钥类型为ZEK:%c", szKeyType);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else if (szKeyType == '1') {
         strcpy_s(szRecvBuf, sizeof(szRecvBuf), MACKEY);
-        strcpy_s(szAppName, sizeof(szAppName), "ZAK");
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "密钥类型为ZAK:%c", szKeyType);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        strcpy_s(AppName, sizeof(AppName), "ZAK");
+        sprintf_s(cInfo, sizeof(cInfo), "密钥类型为ZAK:%c", szKeyType);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "iKmc_init中密钥类型设置错误，密钥类型设置为:%c", szKeyType);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "iKmc_init中密钥类型设置错误，密钥类型设置为:%c", szKeyType);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 8;
     }
 
-    iRet = GetPrivateProfileString(szAppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
+    iRet = GetPrivateProfileStringA(AppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
     if (iRet == 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", szAppName, szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", AppName, szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return -1;
     }
 
     HexUtil_BytesToHex(szKeyValue, pbTemp, iRet);
 
-    HexUtil_BytesToHex(szSendBuf, (const uint8_t *) szSysTranCode, 8);
+    HexUtil_BytesToHex(szSendBuf, (const uint8_t *) SysTranCode_, 8);
     strcat_s(szSendBuf, sizeof(szSendBuf), szSvrCode);
     strcat_s(szSendBuf, sizeof(szSendBuf), szRecvBuf);
     strcat_s(szSendBuf, sizeof(szSendBuf), szRecvBuf);
@@ -225,8 +208,8 @@ int32_t CHSMInterface::iKmc_init(char szKeyType, char *szDiversePAN, char *szKmc
     strcat_s(szSendBuf, sizeof(szSendBuf), szKeyValue);
     iSendLen = strlen(szSendBuf) / 2;
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     HexUtil_HexToBytes((uint8_t *) &szRecvBuf[2], szSendBuf, iSendLen * 2);
 
@@ -245,22 +228,21 @@ int32_t CHSMInterface::iKmc_init(char szKeyType, char *szDiversePAN, char *szKmc
         return 123;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
 
     memcpy(szKmcCipher, szSendBuf + 14, 32);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szKmcCipher);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szKmcCipher);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
 
     return 0;
 }
 
 int32_t CHSMInterface::iKmc_sk(char szKeyType, char *szKmcCipher, char *szDiverseSk, char *szSkCipher) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szSvrCode[] = "58313031";
@@ -272,8 +254,6 @@ int32_t CHSMInterface::iKmc_sk(char szKeyType, char *szKmcCipher, char *szDivers
     int32_t iSendLen = 0;
     int32_t iRecvLen = 0;
 
-    cModuleName = "iKmc_sk:";
-
     if (szKeyType == '0' || (szKeyType == '2')) {
         strcpy_s(szRecvBuf, sizeof(szRecvBuf), ENCRYPTKEY);
     } else {
@@ -281,7 +261,7 @@ int32_t CHSMInterface::iKmc_sk(char szKeyType, char *szKmcCipher, char *szDivers
     }
 
     HexUtil_BytesToHex(szKeyValue, (uint8_t *) szKmcCipher, 32);
-    HexUtil_BytesToHex(szSendBuf, (const uint8_t *) szSysTranCode, 8);
+    HexUtil_BytesToHex(szSendBuf, (const uint8_t *) SysTranCode_, 8);
     strcat_s(szSendBuf, sizeof(szSendBuf), szSvrCode);
     strcat_s(szSendBuf, sizeof(szSendBuf), szRecvBuf);
     strcat_s(szSendBuf, sizeof(szSendBuf), szRecvBuf);
@@ -293,8 +273,8 @@ int32_t CHSMInterface::iKmc_sk(char szKeyType, char *szKmcCipher, char *szDivers
 
     iSendLen = strlen(szSendBuf) / 2;
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     HexUtil_HexToBytes((uint8_t *) &szRecvBuf[2], szSendBuf, iSendLen * 2);
 
@@ -313,21 +293,20 @@ int32_t CHSMInterface::iKmc_sk(char szKeyType, char *szKmcCipher, char *szDivers
         return 125;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
     memcpy(szSkCipher, szSendBuf + 14, 32);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szSkCipher);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szSkCipher);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
 
     return 0;
 }
 
 int32_t CHSMInterface::iMac_sk(char szKeyType, char *szSkmCipher, char *szData, char *szMAC) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szSvrCode[] = "MS0111X";
@@ -339,10 +318,8 @@ int32_t CHSMInterface::iMac_sk(char szKeyType, char *szSkmCipher, char *szData, 
     int32_t iSendLen = 0;
     int32_t iRecvLen = 0;
 
-    cModuleName = "iMac_sk:";
-
     if (szKeyType == '1') {
-        strcpy_s(szSendBuf, sizeof(szSendBuf), szSysTranCode);
+        strcpy_s(szSendBuf, sizeof(szSendBuf), SysTranCode_);
         strcat_s(szSendBuf, sizeof(szSendBuf), "E00020X");
         strcat_s(szSendBuf, sizeof(szSendBuf), szSkmCipher);
         strcat_s(szSendBuf, sizeof(szSendBuf), "11180000");
@@ -359,7 +336,7 @@ int32_t CHSMInterface::iMac_sk(char szKeyType, char *szSkmCipher, char *szData, 
         sprintf_s(szRecvBuf, sizeof(szRecvBuf), "%04X%s", iRet, szData);
         memcpy(&szRecvBuf[(iRet - iSendLen) * 2 + 4], "8000000000000000", iSendLen * 2);
 
-        strcpy_s(szSendBuf, sizeof(szSendBuf), szSysTranCode);
+        strcpy_s(szSendBuf, sizeof(szSendBuf), SysTranCode_);
         strcat_s(szSendBuf, sizeof(szSendBuf), szSvrCode);
         strcat_s(szSendBuf, sizeof(szSendBuf), szSkmCipher);
         strcat_s(szSendBuf, sizeof(szSendBuf), szRecvBuf);
@@ -369,8 +346,8 @@ int32_t CHSMInterface::iMac_sk(char szKeyType, char *szSkmCipher, char *szData, 
 
     iSendLen = strlen(szSendBuf);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     memcpy(pbTemp, &iSendLen, 4);
     szRecvBuf[0] = pbTemp[1];
@@ -388,8 +365,8 @@ int32_t CHSMInterface::iMac_sk(char szKeyType, char *szSkmCipher, char *szData, 
         return 129;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
 
@@ -402,21 +379,20 @@ int32_t CHSMInterface::iMac_sk(char szKeyType, char *szSkmCipher, char *szData, 
     } else
         memcpy(szMAC, szSendBuf + 14, 16);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szMAC);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szMAC);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     return 0;
 }
 
 int32_t CHSMInterface::iKektoKmcSk(char szDataType, int32_t ChipType, char *szCipherSkdek, char *szData, char *szCipherKMC) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szSvrCode[] = "593130304158";
     char szRespOK[] = "Y200";
     char szKeyValue[512] = {0};
-    char szAppName[512] = {0};
+    char AppName[512] = {0};
     char szTemp[2048] = {0};
     char szWrite[2048] = {0};
 
@@ -428,33 +404,31 @@ int32_t CHSMInterface::iKektoKmcSk(char szDataType, int32_t ChipType, char *szCi
     int32_t iSendLen = 0;
     int32_t iRecvLen = 0;
 
-    cModuleName = "iKektoKmcSk:";
-
     if (GetModuleFileNameA(GetCurrentModule(), szKeyVaultFile, sizeof(szKeyVaultFile))) {
         *strrchr(szKeyVaultFile, '\\') = '\0';
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEYVAULTNAME);
-        strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), strKEK_Index);
+        strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KeyVaultKEKIndex_);
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEKSUFFIX);
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "目录配置文件路径为：%s", szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "目录配置文件路径为：%s", szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取制卡库目录失败", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 7, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取制卡库目录失败", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 7, cInfo, ErrTxt_);
         return 7;
     }
 
     // GET KEK
-    strcpy_s(szAppName, sizeof(szAppName), "ZEK");
-    iRet = GetPrivateProfileString(szAppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
+    strcpy_s(AppName, sizeof(AppName), "ZEK");
+    iRet = GetPrivateProfileStringA(AppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
     if (iRet == 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", szAppName, szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", AppName, szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return -1;
     }
 
     HexUtil_BytesToHex(szKeyValue, pbTemp, iRet);
 
-    HexUtil_BytesToHex(szSendBuf, (const uint8_t *) szSysTranCode, 8);
+    HexUtil_BytesToHex(szSendBuf, (const uint8_t *) SysTranCode_, 8);
     strcat_s(szSendBuf, sizeof(szSendBuf), szSvrCode);
     strcat_s(szSendBuf, sizeof(szSendBuf), szKeyValue);
     if (szDataType == '1')
@@ -478,8 +452,8 @@ int32_t CHSMInterface::iKektoKmcSk(char szDataType, int32_t ChipType, char *szCi
 
     iSendLen = strlen(szSendBuf) / 2;
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     HexUtil_HexToBytes((uint8_t *) &szRecvBuf[2], szSendBuf, iSendLen * 2);
 
@@ -498,8 +472,8 @@ int32_t CHSMInterface::iKektoKmcSk(char szDataType, int32_t ChipType, char *szCi
         return 127;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
 
@@ -509,21 +483,20 @@ int32_t CHSMInterface::iKektoKmcSk(char szDataType, int32_t ChipType, char *szCi
 
     HexUtil_BytesToHex(szCipherKMC, (uint8_t *) szSendBuf + 18, iSendLen);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szCipherKMC);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szCipherKMC);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
 
     return 0;
 }
 
 int32_t CHSMInterface::iDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKLen, char *szData, int32_t *szDataLen) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szRespOK[] = "E100";
     char szKeyValue[512] = {0};
     char szDataByZEK1[2048] = {0};
-    char szAppName[512] = {0};
+    char AppName[512] = {0};
     char szTemp[2048] = {0};
     char szKeyVaultFile[1025] = {0};
 
@@ -533,32 +506,30 @@ int32_t CHSMInterface::iDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKL
     int32_t iSendLen = 0;
     int32_t iRecvLen = 0;
 
-    cModuleName = "iDecrypt_zek_Manu:";
-
     if (GetModuleFileNameA(GetCurrentModule(), szKeyVaultFile, sizeof(szKeyVaultFile))) {
         *strrchr(szKeyVaultFile, '\\') = '\0';
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEYVAULTNAME);
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), "0000001");
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEKSUFFIX);
 
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "目录配置文件路径为：%s", szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "目录配置文件路径为：%s", szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取制卡库目录失败", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 7, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取制卡库目录失败", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 7, cInfo, ErrTxt_);
         return 7;
     }
 
     // GET KEK
-    strcpy_s(szAppName, sizeof(szAppName), "ZEK");
-    iRet = GetPrivateProfileString(szAppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
+    strcpy_s(AppName, sizeof(AppName), "ZEK");
+    iRet = GetPrivateProfileStringA(AppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
     if (iRet == 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", szAppName, szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", AppName, szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return -1;
     }
 
-    strcpy_s(szSendBuf, sizeof(szSendBuf), szSysTranCode);
+    strcpy_s(szSendBuf, sizeof(szSendBuf), SysTranCode_);
     strcat_s(szSendBuf, sizeof(szSendBuf), "E00110X");
     strcat_s(szSendBuf, sizeof(szSendBuf), (char *) pbTemp);
     strcat_s(szSendBuf, sizeof(szSendBuf), "11080000");
@@ -571,8 +542,8 @@ int32_t CHSMInterface::iDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKL
 
     iSendLen = strlen(szSendBuf);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     memcpy(pbTemp, &iSendLen, 4);
     szRecvBuf[0] = pbTemp[1];
@@ -590,8 +561,8 @@ int32_t CHSMInterface::iDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKL
         return 129;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
 
@@ -602,21 +573,24 @@ int32_t CHSMInterface::iDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKL
 
     memcpy(szData, szSendBuf + 18, (pbTemp[0] * 256 + pbTemp[1]) * 2);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szData);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szData);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
 
     return 0;
 }
 
+CHSMInterface::~CHSMInterface() {
+    if (Socket_ != INVALID_SOCKET) dwHsmDisconnect();
+}
+
 int32_t CHSMInterface::iGetKMU(char szKeyType, char *szKmcskCipher, char *szDiverse, char *szKey) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szSvrCode[] = "UKT10";
     char szRespOK[] = "UL00";
     char szKeyValue[512] = {0};
-    char szAppName[512] = {0};
+    char AppName[512] = {0};
     uint8_t pbTemp[2048] = {0};
 
     int32_t iRet = 0;
@@ -625,32 +599,30 @@ int32_t CHSMInterface::iGetKMU(char szKeyType, char *szKmcskCipher, char *szDive
 
     char szKeyVaultFile[1024] = {0};
 
-    cModuleName = "iGetKMU:";
-
     if (GetModuleFileNameA(GetCurrentModule(), szKeyVaultFile, sizeof(szKeyVaultFile))) {
         *strrchr(szKeyVaultFile, '\\') = '\0';
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEYVAULTNAME);
-        strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), strKMU_Index);
+        strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KeyVaultKMUIndex_);
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KMUSUFFIX);
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "目录配置文件路径为：%s", szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "目录配置文件路径为：%s", szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取制卡库目录失败", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 7, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取制卡库目录失败", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 7, cInfo, ErrTxt_);
         return 7;
     }
 
     strcpy_s(szRecvBuf, sizeof(szRecvBuf), MK_AC);
-    strcpy_s(szAppName, sizeof(szAppName), "MK-AC");
+    strcpy_s(AppName, sizeof(AppName), "MK-AC");
 
-    iRet = GetPrivateProfileString(szAppName, "Value", "", szKeyValue, sizeof(szKeyValue), szKeyVaultFile);
+    iRet = GetPrivateProfileStringA(AppName, "Value", "", szKeyValue, sizeof(szKeyValue), szKeyVaultFile);
     if (iRet == 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", szAppName, szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", AppName, szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return -1;
     }
 
-    strcpy_s(szSendBuf, sizeof(szSendBuf), szSysTranCode);
+    strcpy_s(szSendBuf, sizeof(szSendBuf), SysTranCode_);
     strcat_s(szSendBuf, sizeof(szSendBuf), szSvrCode);
     strcat_s(szSendBuf, sizeof(szSendBuf), szRecvBuf);
     strcat_s(szSendBuf, sizeof(szSendBuf), "X");
@@ -661,8 +633,8 @@ int32_t CHSMInterface::iGetKMU(char szKeyType, char *szKmcskCipher, char *szDive
     strcat_s(szSendBuf, sizeof(szSendBuf), "X");
     strcat_s(szSendBuf, sizeof(szSendBuf), szKmcskCipher);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     iSendLen = strlen(szSendBuf);
     strcpy_s(&szRecvBuf[2], sizeof(szRecvBuf) - 2, szSendBuf);
@@ -683,31 +655,29 @@ int32_t CHSMInterface::iGetKMU(char szKeyType, char *szKmcskCipher, char *szDive
         return 121;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
 
     memcpy(szKey, szSendBuf + 14, 38);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szKey);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szKey);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
 
     return 0;
 }
 
 int32_t CHSMInterface::iGMDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZEKLen, char *szData, int32_t *szDataLen) {
-    char cErrTxt[1024]{};
-    char cErrInfo[1024]{};
+    char cInfo[1024]{};
     char szSendBuf[2048] = {0};
     char szRecvBuf[2048] = {0};
     char szRespOK[] = "WA00";
     char szKeyValue[100] = {0};
     char szDataByZEK1[2048] = {0};
-    char szAppName[512] = {0};
+    char AppName[512] = {0};
     char szTemp[512] = {0};
     char szKeyVaultFile[1025] = {0};
-    // char    cModuleName[512]     = {0};
 
     uint8_t pbTemp[128] = {0}, pbTemp1[128] = {0};
 
@@ -715,39 +685,37 @@ int32_t CHSMInterface::iGMDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZE
     int32_t iSendLen = 0;
     int32_t iRecvLen = 0;
 
-    cModuleName = "iGMDecrypt_zek_Manu:";
-
     if (GetModuleFileNameA(GetCurrentModule(), szKeyVaultFile, sizeof(szKeyVaultFile))) {
         *strrchr(szKeyVaultFile, '\\') = '\0';
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEYVAULTNAME);
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), "0000001");
         strcat_s(szKeyVaultFile, sizeof(szKeyVaultFile), KEKSUFFIX);
 
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "目录配置文件路径为：%s", szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "目录配置文件路径为：%s", szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
     } else {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取制卡库目录失败", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 7, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取制卡库目录失败", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 7, cInfo, ErrTxt_);
         return 7;
     }
 
     // GET KEK
-    strcpy_s(szAppName, sizeof(szAppName), "GMZEK");
-    iRet = GetPrivateProfileString(szAppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
+    strcpy_s(AppName, sizeof(AppName), "GMZEK");
+    iRet = GetPrivateProfileStringA(AppName, "Value", "", (char *) pbTemp, sizeof(pbTemp), szKeyVaultFile);
     if (iRet == 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", szAppName, szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "获取密钥密文失败，请确认路径下是否有对应字段:[%s],Value,%s", AppName, szKeyVaultFile);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return -1;
     }
-    iRet = GetPrivateProfileString(szAppName, "CheckValue", "", (char *) pbTemp1, sizeof(pbTemp1), szKeyVaultFile);
+    iRet = GetPrivateProfileStringA(AppName, "CheckValue", "", (char *) pbTemp1, sizeof(pbTemp1), szKeyVaultFile);
     if (iRet == 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "获取密钥校验值失败，请确认路径下是否有对应字段:[%s],CheckValue,%s", szAppName,
+        sprintf_s(cInfo, sizeof(cInfo), "获取密钥校验值失败，请确认路径下是否有对应字段:[%s],CheckValue,%s", AppName,
                   szKeyVaultFile);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return -1;
     }
 
-    strcpy_s(szSendBuf, sizeof(szSendBuf), szSysTranCode);
+    strcpy_s(szSendBuf, sizeof(szSendBuf), SysTranCode_);
     strcat_s(szSendBuf, sizeof(szSendBuf), "WA10100A1S");
     strcat_s(szSendBuf, sizeof(szSendBuf), (char *) pbTemp); // 密钥密文
 
@@ -764,8 +732,8 @@ int32_t CHSMInterface::iGMDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZE
 
     memcpy(szRecvBuf + 2, szSendBuf, iSendLen);
 
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Send data：[%s]", szSendBuf);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, iSendLen, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Send data：[%s]", szSendBuf);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, iSendLen, cInfo, ErrTxt_);
 
     memcpy(pbTemp, &iSendLen, 4);
     szRecvBuf[0] = pbTemp[1];
@@ -783,8 +751,8 @@ int32_t CHSMInterface::iGMDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZE
         return 129;
 
     if (memcmp(szSendBuf + 10, szRespOK, 4) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Recv data:[%s],sucess status:[%s], status erro", &szSendBuf[2], szRespOK);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
         return 2;
     }
 
@@ -792,8 +760,8 @@ int32_t CHSMInterface::iGMDecrypt_zek_Manu(char *szDataByZEK, int32_t szDatabyZE
 
     memcpy(szTemp, szSendBuf + 18, szDatabyZEKLen);
     HexUtil_BytesToHex(szData, (uint8_t *) szTemp, szDatabyZEKLen);
-    sprintf_s(cErrTxt, sizeof(cErrTxt), "Recv data：[%s]", szData);
-    fnWriteLogType(m_nChannelHandle, IODATA_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+    sprintf_s(cInfo, sizeof(cInfo), "Recv data：[%s]", szData);
+    fnWriteLog_(ChannelHandle_, IODATA_LEVEL, __FUNCTION__, 1, cInfo, ErrTxt_);
 
     return 0;
 }

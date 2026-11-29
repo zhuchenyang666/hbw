@@ -1,15 +1,6 @@
 #include "CardCrypto.h"
 #include "symmetry/des.h"
-
-HMODULE GetCurrentModule() {
-    static constexpr char anchor{};
-    HMODULE module{};
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       &anchor,
-                       &module);
-    return module;
-}
-
+#include <cstring>
 uint32_t TriDesEncrypt(const uint8_t *key, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
     for (int32_t i = 0; i < Data_len; i += 8) {
         uint8_t block[8] = {};
@@ -42,6 +33,24 @@ uint32_t TriDesEncryptCBC(const uint8_t *key, int32_t key_len, uint8_t *initdata
             TriDesEncrypt(key, initdata, 8, initdata);
         if (key_len == 8)
             DES_MKBlockCrypt(initdata, 0, initdata, key);
+        memcpy(cipher + i * 8, initdata, 8);
+    }
+
+    memcpy(destin, cipher, Data_len);
+    return 0;
+}
+
+uint32_t TriDesEncryptCBC(const uint8_t *key, uint8_t *initdata, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
+    uint8_t Fixchar = 0x80;
+    uint8_t cipher[1024] = {0};
+    int32_t i, j;
+    int32_t data_a = Data_len / 8;
+    int32_t data_b = Data_len % 8;
+
+    for (i = 0; i < data_a; i++) {
+        for (j = 0; j < 8; j++)
+            initdata[j] = initdata[j] ^ data[i * 8 + j];
+        TriDesEncrypt(key, initdata, 8, initdata);
         memcpy(cipher + i * 8, initdata, 8);
     }
 
@@ -163,24 +172,6 @@ uint32_t iMacCBC(const uint8_t *pbKey, uint8_t bAlg, uint8_t *pbData, uint32_t u
     else {
         SingleLastTriple(pbKey, pbInitVector, pbData, ulDataLen, pbMac);
     }
-    return 0;
-}
-
-uint32_t TriDesEncryptCBC(const uint8_t *key, uint8_t *initdata, const uint8_t *data, int32_t Data_len, uint8_t *destin) {
-    uint8_t Fixchar = 0x80;
-    uint8_t cipher[1024] = {0};
-    int32_t i, j;
-    int32_t data_a = Data_len / 8;
-    int32_t data_b = Data_len % 8;
-
-    for (i = 0; i < data_a; i++) {
-        for (j = 0; j < 8; j++)
-            initdata[j] = initdata[j] ^ data[i * 8 + j];
-        TriDesEncrypt(key, initdata, 8, initdata);
-        memcpy(cipher + i * 8, initdata, 8);
-    }
-
-    memcpy(destin, cipher, Data_len);
     return 0;
 }
 

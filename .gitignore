@@ -24,7 +24,6 @@ cmake-build-*/
 # 日志、运行配置和制卡数据
 *.log
 hbLog.txt
-hsm.ini
 pboc.txt
 KeyVault/
 *.p

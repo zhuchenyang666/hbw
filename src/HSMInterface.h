@@ -1,9 +1,7 @@
 #pragma once
-
-// KHSMInterface.h: interface for the CKHSMInterface class.
 #include <cstdint>
 #include <winsock2.h>
-#include "CExterFuntion.h"
+#include "CDefineFile.h"
 
 #define ZEK "0"
 
@@ -28,9 +26,27 @@
 
 class CHSMInterface {
 public:
-    CHSMInterface() = default;
+    /**
+     * @brief 初始化加密机接口的日志回调和调用上下文。
+     * @param[in] writeLog 写日志回调函数。
+     * @param[in] channelHandle 读写器句柄。
+     * @param[out] errTxt 调用方提供的失败原因缓冲区，容量至少为 1024 字节，须在对象使用期间保持有效。
+     * @date 修改日期：2026-11-29
+     * @author 修改人：pigzhu
+     */
+    CHSMInterface(WRITELOG_PTR writeLog, uint64_t channelHandle, char *errTxt);
+    ~CHSMInterface();
+    CHSMInterface(const CHSMInterface &) = delete;
+    CHSMInterface &operator=(const CHSMInterface &) = delete;
 
-    ~CHSMInterface() = default;
+    /**
+     * @brief 从配置文件读取加密机地址和端口。
+     * @param[in] configPath 以空字符结尾的 config.ini 完整路径。
+     * @return 配置读取完成后返回 true。
+     * @date 修改日期：2026-11-29
+     * @author 修改人：pigzhu
+     */
+    bool LoadConfig(const char *configPath);
 
     int32_t iGetKMU(char szKeyType, char *szKmcskCipher, char *szDiverse, char *szKey);
 
@@ -54,31 +70,29 @@ public:
 
     int32_t dwHsmConnect();
 
-    WRITELOGTYPE fnWriteLogType{};
+    WRITELOG_PTR fnWriteLog_{};
 
-    SOCKET m_Socket{INVALID_SOCKET};
-    char m_sendbuffer[2048]{};
-    char m_resvbuffer[2048]{};
-    char m_ip[64]{};
-    uint32_t m_Port{};
-    uint32_t m_nChannelHandle{};
+    // 回调写入失败原因的缓冲区，由调用方提供。
+    char *ErrTxt_{};
+    SOCKET Socket_{INVALID_SOCKET};
+    char sendbuffer_[2048]{};
+    char resvbuffer_[2048]{};
+    char IP_[64]{};
+    uint32_t Port_{};
+    uint64_t ChannelHandle_{}; // 读写器句柄，与 CREADER 保持同宽
 
 private:
     // 固定标识串是编译期常量，用指针指向字面量，不占缓冲区。
-    const char *szSysTranCode = "06HBCo..";
-    const char *szApp_Id = "01010000";
-    const char *szNode_Id = "01";
-    const char *szDP_Id = "02";
-    const char *szKMU_Index = "0000001";
-    const char *szKMC_Index = "0000002";
-    const char *szKEK_Index = "0000002";
-    const char *szMAC_Index = "0000001";
+    const char *SysTranCode_ = "06HBCo..";
+    const char *App_Id_ = "01010000";
+    const char *Node_Id_ = "01";
+    const char *DP_Id_ = "02";
+    const char *KMU_Index_ = "0000001";
+    const char *KMC_Index_ = "0000002";
+    const char *KEK_Index_ = "0000002";
+    const char *MAC_Index_ = "0000001";
     // char szLogFile[512]{};  // 未使用：全项目无读写，后续若需记录日志文件路径再启用
-    const char *strKEK_Index = "0000001";
-    const char *strKMC_Index = "0000002";
-    const char *strKMU_Index = "0000001";
-
-    // 当前操作名。由各入口函数赋值，子函数沿用上层的名字，供日志归属用。
-    // 初值必须是空串指针而不是 nullptr，否则未赋值路径会把空指针传给日志回调。
-    const char *cModuleName = "";
+    const char *KeyVaultKEKIndex_ = "0000001";
+    const char *KeyVaultKMCIndex_ = "0000002";
+    const char *KeyVaultKMUIndex_ = "0000001";
 };

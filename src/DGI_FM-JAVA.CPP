@@ -16,13 +16,10 @@ uint32_t CREADER::dwInstall_FM1280_JAVA(uint8_t bSafeLevel) {
     char pbRecvBuf[1024];
     char szTemp[1024];
 
-    char cErrInfo[512];
-    cErrInfo[0] = '\0';
-    char cErrTxt[512];
+    char cInfo[512];
 
-    cModuleName = "dwInstall_FM1280_JAVA:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInstall_FM1280_JAVA", "");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInstall_FM1280_JAVA", "");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -51,7 +48,7 @@ uint32_t CREADER::dwInstall_FM1280_JAVA(uint8_t bSafeLevel) {
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL DATA AID
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02x%s", strlen(Tag4F) / 2, Tag4F);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02x%s", strlen(Tag4F_) / 2, Tag4F_);
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL PPSE
@@ -65,7 +62,7 @@ uint32_t CREADER::dwInstall_FM1280_JAVA(uint8_t bSafeLevel) {
     // Install AID
     strcpy_s(szTemp, sizeof(szTemp), "0850424F435F4443430B50424F435F4443435F3031");
     bSendBufLen = strlen(szTemp);
-    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02X%s", strlen(Tag4F + 4) / 2, Tag4F + 4);
+    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02X%s", strlen(Tag4F_ + 4) / 2, Tag4F_ + 4);
     strcat_s(szTemp, sizeof(szTemp), "010203C9010200");
     bSendBufLen = strlen(szTemp);
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E60C00%02x%s", bSendBufLen / 2, szTemp);
@@ -95,14 +92,12 @@ uint32_t CREADER::dwInitDC_FM_JAVA(uint8_t bSafeLevel) {
     char pbSendBuf[1024] = {0};
     char pbRecvBuf[1024] = {0};
 
-    char cErrInfo[1024] = {0};
-    char cErrTxt[1024] = {0};
+    char cInfo[1024] = {0};
 
-    cModuleName = "dwInitDC_FM_JAVA:";
-    sprintf_s((char *)cErrTxt, sizeof(cErrTxt), "dwInitDC_FM_JAVA", "");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *)cInfo, sizeof(cInfo), "dwInitDC_FM_JAVA", "");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "00A40400%02x%s", strlen(Tag4F) / 2 - 2, Tag4F + 4);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "00A40400%02x%s", strlen(Tag4F_) / 2 - 2, Tag4F_ + 4);
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet != 0x0)
         return dwRet;
@@ -116,249 +111,249 @@ uint32_t CREADER::dwInitDC_FM_JAVA(uint8_t bSafeLevel) {
     // dwRet = dwStroeData("FD01010F");
     // if (dwRet != 0x0)	return dwRet;
 
-    dwRet = dwStroeData(DGI0101);
+    dwRet = dwStroeData(DGI0101_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0102);
+    dwRet = dwStroeData(DGI0102_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0201);
+    dwRet = dwStroeData(DGI0201_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0202);
+    dwRet = dwStroeData(DGI0202_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0203);
+    dwRet = dwStroeData(DGI0203_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0204);
+    dwRet = dwStroeData(DGI0204_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0205);
+    dwRet = dwStroeData(DGI0205_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0206);
+    dwRet = dwStroeData(DGI0206_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0301);
+    dwRet = dwStroeData(DGI0301_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0302);
+    dwRet = dwStroeData(DGI0302_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0303);
+    dwRet = dwStroeData(DGI0303_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0304);
+    dwRet = dwStroeData(DGI0304_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0305);
+    dwRet = dwStroeData(DGI0305_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0401);
+    dwRet = dwStroeData(DGI0401_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0402);
+    dwRet = dwStroeData(DGI0402_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0403);
+    dwRet = dwStroeData(DGI0403_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0404);
+    dwRet = dwStroeData(DGI0404_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0405);
+    dwRet = dwStroeData(DGI0405_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0406);
+    dwRet = dwStroeData(DGI0406_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0407);
+    dwRet = dwStroeData(DGI0407_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0501);
+    dwRet = dwStroeData(DGI0501_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0502);
+    dwRet = dwStroeData(DGI0502_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0503);
+    dwRet = dwStroeData(DGI0503_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0504);
+    dwRet = dwStroeData(DGI0504_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0505);
+    dwRet = dwStroeData(DGI0505_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0506);
+    dwRet = dwStroeData(DGI0506_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0507);
+    dwRet = dwStroeData(DGI0507_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0D01);
+    dwRet = dwStroeData(DGI0D01_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0E01);
+    dwRet = dwStroeData(DGI0E01_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9102);
+    dwRet = dwStroeData(DGI9102_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9103);
+    dwRet = dwStroeData(DGI9103_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9104);
+    dwRet = dwStroeData(DGI9104_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9200);
+    dwRet = dwStroeData(DGI9200_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9203);
+    dwRet = dwStroeData(DGI9203_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9207);
+    dwRet = dwStroeData(DGI9207_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwSecureStroeData(DGI8201);
+    dwRet = dwSecureStroeData(DGI8201_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwSecureStroeData(DGI8202);
+    dwRet = dwSecureStroeData(DGI8202_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwSecureStroeData(DGI8203);
+    dwRet = dwSecureStroeData(DGI8203_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwSecureStroeData(DGI8204);
+    dwRet = dwSecureStroeData(DGI8204_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwSecureStroeData(DGI8205);
+    dwRet = dwSecureStroeData(DGI8205_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwSecureStroeData(DGI8000);
+    dwRet = dwSecureStroeData(DGI8000_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9000);
+    dwRet = dwStroeData(DGI9000_);
     if (dwRet != 0x0)
         return dwRet;
 
-    if (strlen(DGI8010) > 16) {
-        dwRet = dwSecureStroeData(DGI8010);
+    if (strlen(DGI8010_) > 16) {
+        dwRet = dwSecureStroeData(DGI8010_);
         if (dwRet != 0x0)
             return dwRet;
 
-        dwRet = dwStroeData(DGI9010);
+        dwRet = dwStroeData(DGI9010_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGIA001) > 6) {
-        dwRet = dwStroeData(DGIA001);
+    if (strlen(DGIA001_) > 6) {
+        dwRet = dwStroeData(DGIA001_);
         if (dwRet != 0x0)
             return dwRet;
 
-        dwRet = dwSecureStroeData(DGI8020);
+        dwRet = dwSecureStroeData(DGI8020_);
         if (dwRet != 0x0)
             return dwRet;
 
-        dwRet = dwStroeData(DGI9020);
+        dwRet = dwStroeData(DGI9020_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
     // 国密
-    DGI9201[1] = 0x32;
-    DGI9201[2] = 0x31;
-    DGI9201[3] = 0x30;
-    dwRet = dwStroeData(DGI9201);
+    DGI9201_[1] = 0x32;
+    DGI9201_[2] = 0x31;
+    DGI9201_[3] = 0x30;
+    dwRet = dwStroeData(DGI9201_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9105[1] = 0x31;
-    DGI9105[2] = 0x31;
-    DGI9105[3] = 0x34;
-    dwRet = dwStroeData(DGI9105);
+    DGI9105_[1] = 0x31;
+    DGI9105_[2] = 0x31;
+    DGI9105_[3] = 0x34;
+    dwRet = dwStroeData(DGI9105_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9211);
+    dwRet = dwStroeData(DGI9211_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9303[1] = 0x32;
-    DGI9303[2] = 0x31;
-    DGI9303[3] = 0x33;
-    dwRet = dwStroeData(DGI9303);
+    DGI9303_[1] = 0x32;
+    DGI9303_[2] = 0x31;
+    DGI9303_[3] = 0x33;
+    dwRet = dwStroeData(DGI9303_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9307[1] = 0x32;
-    DGI9307[2] = 0x31;
-    DGI9307[3] = 0x37;
-    dwRet = dwStroeData(DGI9307);
+    DGI9307_[1] = 0x32;
+    DGI9307_[2] = 0x31;
+    DGI9307_[3] = 0x37;
+    dwRet = dwStroeData(DGI9307_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI8100[1] = 0x31;
-    DGI8100[2] = 0x30;
-    DGI8100[3] = 0x30;
-    dwRet = dwSecureStroeData(DGI8100);
+    DGI8100_[1] = 0x31;
+    DGI8100_[2] = 0x30;
+    DGI8100_[3] = 0x30;
+    dwRet = dwSecureStroeData(DGI8100_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI8001[1] = 0x30;
-    DGI8001[2] = 0x33;
-    DGI8001[3] = 0x30;
-    dwRet = dwSecureStroeData(DGI8001);
+    DGI8001_[1] = 0x30;
+    DGI8001_[2] = 0x33;
+    DGI8001_[3] = 0x30;
+    dwRet = dwSecureStroeData(DGI8001_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI9001[1] = 0x30;
-    DGI9001[2] = 0x33;
-    DGI9001[3] = 0x30;
-    dwRet = dwLastStroeData(DGI9001);
+    DGI9001_[1] = 0x30;
+    DGI9001_[2] = 0x33;
+    DGI9001_[3] = 0x30;
+    dwRet = dwLastStroeData(DGI9001_);
     if (dwRet != 0x0)
         return dwRet;
 

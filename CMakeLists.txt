@@ -33,6 +33,4 @@ target_compile_definitions(HBW0001 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX) # 不�
 
 target_link_libraries(HBW0001 PRIVATE ws2_32)
 
-# MSVC 没有 /std:c++11 开关，CXX_STANDARD 11 在 MSVC 上不产生任何参数。
-# 用 /permissive- 关闭 MS 扩展、逼近标准行为，这是 MSVC 下最接近"严格 C++11"的手段。
 target_compile_options(HBW0001 PRIVATE /utf-8 /wd4477 /permissive-)

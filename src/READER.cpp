@@ -7,49 +7,359 @@
 #include "CCommFuntion.h"
 #include "symmetry/sm4.h"
 
-CREADER::CREADER() {
-    HexUtil_HexToBytes(pbCardKeyEnc, pbMkenc, 32);
-    HexUtil_HexToBytes(pbCardKeyMac, pbMkmac, 32);
-    HexUtil_HexToBytes(pbCardKeyDek, pbMkdek, 32);
+CREADER::CREADER(WRITECARD_PTR writeCard, WRITELOG_PTR writeLog, uint64_t channelHandle, char *errTxt)
+    : fnWriteLog_(writeLog), fnWriteCard_(writeCard), ErrTxt_(errTxt), ChannelHandle_(channelHandle) {
+}
 
-    if (GetModuleFileNameA(GetCurrentModule(), szHsmFile, sizeof(szHsmFile))) {
-        *strrchr(szHsmFile, '\\') = '\0';
-        strcat_s(szHsmFile, sizeof(szHsmFile), szHsmName);
-    } else {
-        char cErrTxt[64]{"获取当前制卡库路径失败！"};
-        const char *cModuleName = "CREADER::CREADER():";
-        char cErrInfo[512]{};
-        if (fnWriteLogType) fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 1, cErrTxt, cErrInfo);
+int32_t CREADER::MakeCard_PersonalIC(const char *pData, const char *pDataRFU, char *pDataRecv) {
+    if (ConnectType_ != 0 && !Hsm_) {
+        sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d HSM interface is not initialized", __FUNCTION__, __LINE__);
+        return 3;
     }
-}
+    int32_t nDataLen = 0;
+    uint32_t dwRet = 0;
+    uint8_t bSafeLevel = 1;
 
-CREADER &CREADER::Instance() {
-    //静态全局
-    static CREADER instance;
-    static bool firstCall = true;
-    //第1次实例 构造CREADER 非第1次 清空+原地构造
-    if (firstCall) firstCall = false;
-    else instance.ResetData();
-    return instance;
-}
+    uint8_t pbData[19856]{};
+    uint8_t ptempdata_hex[19856]{};
+    char ptempdata_asc[19856]{};
 
-void CREADER::ResetData() {
-    // 先析构清理资源，再在原地址重新构造，不分配或释放对象内存。
-    this->~CREADER();
-    // C++ 的 定位 new（placement new）：在指定地址构造对象，不分配新的内存。
-    ::new(static_cast<void *>(this)) CREADER();
-}
+    char cInfo[1024]{};
+    uint8_t IC_Data[19856]{};
+    uint32_t dwLen = 0;
+    uint8_t pbDataName[40]{}, pbCardNo[20]{};
 
-CREADER::~CREADER() {
-    if (iConnectType != 0) {
-        if (iSockId > 0) m_hsm.dwHsmDisconnect();
-        iSockId = 0;
+    uint8_t pData1[10000]{};
+    uint8_t pData2[10000]{};
+    uint8_t pData3[10000]{};
+    uint8_t pData4[10000]{};
+    uint8_t pData5[10000]{};
+    uint8_t pData6[10000]{};
+    uint8_t pData7[10000]{};
+
+    strcpy_s(cInfo, MAX_BUF_SIZE, "MakeCard_Personal");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
+
+    // 获取个人化数据ASCII及其数据长度
+    const char *start = strstr(reinterpret_cast<const char *>(pData), "<CARDDATA>");
+    if (start) {
+        start += sizeof("<CARDDATA>") - 1;
+        const char *end = strstr(start, "</CARDDATA>");
+        if (end && end - start < sizeof(ptempdata_asc)) {
+            nDataLen = static_cast<int32_t>(end - start);
+            memcpy(ptempdata_asc, start, nDataLen);
+        }
     }
+
+    if (nDataLen <= 0 || nDataLen > 19856) {
+        strcpy_s(cInfo, MAX_BUF_SIZE, "个人化数据为空或个人化数据长度大于数组上限：9856");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 11, cInfo, ErrTxt_);
+        return 11;
+    }
+    pData = ptempdata_asc;
+
+    // 获取卡片个人化数据
+    dwRet = dwGetCardData_JN((char *) pData, nDataLen, pData1, pData2, pData3, pData4, pData5, pData6, pData7);
+    if (dwRet != 0)
+        return dwRet;
+
+    // 借记应用
+    bGetTag_ZY1(pData1, strlen((char *) pData1));
+
+    // 电子现金
+    bGetTag_ZY2(pData2, strlen((char *) pData2));
+
+    // 非接应用
+    bGetTag_ZY3(pData3, strlen((char *) pData3));
+
+    // 国密借记应用
+    bGetTag_ZY4(pData4, strlen((char *) pData4));
+
+    // 国密电子现金
+    bGetTag_ZY5(pData5, strlen((char *) pData5));
+
+    // 国密非接触应用
+    bGetTag_ZY6(pData6, strlen((char *) pData6));
+
+    // 小额支付扩展应用
+    bGetTag_ZY7(pData7, strlen((char *) pData7));
+
+    bGetDGI();
+
+    if (ChipType_ == HD_V3250_CARD) {
+        dwRet = dwInstall_HDV3250_JAVA(bSafeLevel);
+        if (dwRet != 0x0)
+            return 17;
+
+        dwRet = dwInitEC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 18;
+
+        dwRet = dwInitQC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 19;
+
+        dwRet = dwInitDC_HD175_JAVA(bSafeLevel);
+        if (dwRet != 0x0)
+            return 20;
+
+        if (ConnectType_ == 2) {
+            dwRet = dwPutKey(bSafeLevel);
+            if (dwRet != 0x0)
+                return 22;
+        }
+    } else if (ChipType_ == THD89_JAVA_CARD) // THD89-2108
+    {
+        dwRet = dwInstall_THD89JAVA(bSafeLevel);
+        if (dwRet != 0x0)
+            return 30;
+
+        dwRet = dwInitEC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 31;
+
+        dwRet = dwInitQC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 32;
+
+        dwRet = dwInitDC_THD89JAVA(bSafeLevel);
+        if (dwRet != 0x0)
+            return 33;
+
+        if (ConnectType_ == 2) {
+            // dwRet = dwSetCPLC(bSafeLevel,"F");
+            // if (dwRet != 0x0)	return 34;
+
+            dwRet = dwPutKey(bSafeLevel);
+            if (dwRet != 0x0)
+                return 35;
+        }
+    } else if (ChipType_ == DTJAVA_SB_CARD) {
+        dwRet = dwInstall_DT_SB(bSafeLevel);
+        if (dwRet != 0x0)
+            return 17;
+
+        dwRet = dwInitEC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 18;
+
+        dwRet = dwInitQC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 19;
+
+        dwRet = dwInitDC_DT(bSafeLevel);
+        if (dwRet != 0x0)
+            return 20;
+
+        if (ConnectType_ == 2) {
+            // dwRet = dwSetCPLC(bSafeLevel, "F");
+            // if (dwRet != 0x0)	return 22;
+
+            dwRet = dwPutKey(bSafeLevel);
+            if (dwRet != 0x0)
+                return 22;
+        }
+    } else if (ChipType_ == FM_JAVA_CARD) {
+        bSafeLevel = 0;
+        dwRet = dwInstall_FM1280_JAVA(bSafeLevel);
+        if (dwRet != 0x0)
+            return 17;
+
+        dwRet = dwInitEC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 18;
+
+        dwRet = dwInitQC(bSafeLevel);
+        if (dwRet != 0x0)
+            return 19;
+
+        dwRet = dwInitDC_FM_JAVA(bSafeLevel);
+        if (dwRet != 0x0)
+            return 20;
+
+        if (ConnectType_ == 2) {
+            dwRet = dwPutKey(bSafeLevel);
+            if (dwRet != 0x0)
+                return 22;
+        }
+    }
+    /*	if (ChipType_ == HDJAVA_01Plus293_CARD)  //9872B-01Plus293 双算法
+     *	{
+                    dwRet = dwInstall_HD01Plus293_JAVA(bSafeLevel);
+                    if (dwRet != 0x0)	return 17;
+
+                    dwRet = dwInitEC(bSafeLevel);
+                    if (dwRet != 0x0)	return 18;
+
+                    dwRet = dwInitQC(bSafeLevel);
+                    if (dwRet != 0x0)	return 19;
+
+                    dwRet = dwInitDC_HD175_JAVA(bSafeLevel);
+                    if (dwRet != 0x0)	return 20;
+
+                    dwRet = dwSetCPLC(bSafeLevel,"F");
+                    if (dwRet != 0x0)	return 21;
+
+                    if (ConnectType_ == 2)
+                    {
+                            dwRet = dwPutKey(bSafeLevel);
+                            if (dwRet != 0x0)	return 22;
+                    }
+            }
+            else if (ChipType_ == HD01_pro_V33B0_CARD)
+            {
+                    dwRet = dwInstall_PRO_V33B0(bSafeLevel);
+                    if (dwRet != 0x0)	return 17;
+
+                    dwRet = dwInitEC(bSafeLevel);
+                    if (dwRet != 0x0)	return 18;
+
+                    dwRet = dwInitQC(bSafeLevel);
+                    if (dwRet != 0x0)	return 19;
+
+                    dwRet = dwInitDC_HD175_JAVA(bSafeLevel);
+                    if (dwRet != 0x0)	return 20;
+
+                    dwRet = dwSetCPLC(bSafeLevel,"F");
+                    if (dwRet != 0x0)	return 21;
+
+                    if (ConnectType_ == 2)
+                    {
+                            dwRet = dwPutKey(bSafeLevel);
+                            if (dwRet != 0x0)	return 22;
+                    }
+            }
+            else if (ChipType_ == THD89_E2560135_CARD)//0135
+            {
+                    dwRet = dwInstall_THDJAVA(bSafeLevel);
+                    if (dwRet != 0x0)	return 17;
+
+                    dwRet = dwInitEC(bSafeLevel);
+                    if (dwRet != 0x0)	return 18;
+
+                    dwRet = dwInitQC(bSafeLevel);
+                    if (dwRet != 0x0)	return 19;
+
+                    dwRet = dwInitDC_THD89JAVA(bSafeLevel);
+                    if (dwRet != 0x0)	return 20;
+
+                    dwRet = dwSetCPLC(bSafeLevel,"F");
+                    if (dwRet != 0x0)	return 21;
+
+                    if (ConnectType_ == 2)
+                    {
+                            dwRet = dwPutKey(bSafeLevel);
+                            if (dwRet != 0x0)	return 22;
+                    }
+            }*/
+    /*else if (ChipType_ == THD89_E304_CARD)
+    {
+        dwRet = dwInstall_THD_E304_JAVA(bSafeLevel);
+        if (dwRet != 0x0)	return 17;
+
+        dwRet = dwInitEC(bSafeLevel);
+        if (dwRet != 0x0)	return 18;
+
+        dwRet = dwInitQC(bSafeLevel);
+        if (dwRet != 0x0)	return 19;
+
+        dwRet = dwInitDC_THD89JAVA(bSafeLevel);
+        if (dwRet != 0x0)	return 20;
+
+        dwRet = dwSetCPLC(bSafeLevel,"F");
+        if (dwRet != 0x0)	return 21;
+
+        if (ConnectType_ == 2)
+        {
+            dwRet = dwPutKey(bSafeLevel);
+            if (dwRet != 0x0)	return 22;
+        }
+    }*/
+
+    else {
+        sprintf_s(cInfo, MAX_BUF_SIZE, "芯片类型设置错误,目前不支持该卡种，设置芯片类型为：%x", ChipType_);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 23, cInfo, ErrTxt_);
+        return 23;
+    }
+
+    strcpy_s(cInfo, MAX_BUF_SIZE, "MakeCard Succeed!!!");
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
+
+    return EXEC_SUCCESS;
+}
+
+bool CREADER::LoadConfig(const char *configPath) {
+    //空路径
+    if (!configPath || !*configPath) {
+        sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d config.ini path is empty", __FUNCTION__, __LINE__);
+        return false;
+    }
+    //路径长度>260
+    const size_t pathLength = strlen(configPath);
+    if (pathLength >= MAX_PATH) {
+        sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d config.ini path is too long", __FUNCTION__, __LINE__);
+        return false;
+    }
+    //读取配置文件失败
+    if (GetFileAttributesA(configPath) == INVALID_FILE_ATTRIBUTES) {
+        sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d Load config.ini failed", __FUNCTION__, __LINE__);
+        return false;
+    }
+
+    //验证所有的key 满足hex条件
+    struct SKeyItem {
+        const char *Name;
+        uint8_t *Value;
+    };
+    const SKeyItem items[] = {
+        {CONFIG_KEY_MK_ENC, CardKeyEnc_},
+        {CONFIG_KEY_MK_MAC, CardKeyMac_},
+        {CONFIG_KEY_MK_DEK, CardKeyDek_},
+        {CONFIG_KEY_KMC, CardKeyKMC_},
+        {CONFIG_KEY_TRAN, TranKey_},
+        {CONFIG_KEY_TRAN_GM, TranGMKey_},
+    };
+
+    //遍历所有的[keys]所有的key
+    for (const SKeyItem &item: items) {
+        char keyHex[64];
+        // 缺键时接口会把默认值抄进缓冲区，用哨兵值区分“缺键”和“空值”。
+        const DWORD n = GetPrivateProfileStringA(CONFIG_SECTION_KEYS, item.Name, "\x01", keyHex, sizeof(keyHex), configPath);
+        // 1 字段缺失
+        if (n == 0 || keyHex[0] == '\x01') {
+            sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d config.ini [keys] %s missing", __FUNCTION__, __LINE__, item.Name);
+            return false;
+        }
+        const size_t nLen = n;
+        // 2 接受16 字节  24 字节 的密钥。且是hex DES算法
+        if (nLen != 32 && nLen != 48) {
+            sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d config.ini [keys] %s length invalid", __FUNCTION__, __LINE__, item.Name);
+            return false;
+        }
+        // 3 非法hex
+        for (size_t i = 0; i < nLen; ++i) {
+            const char ch = keyHex[i];
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f'))) {
+                sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d config.ini [keys] %s content invalid", __FUNCTION__, __LINE__, item.Name);
+                return false;
+            }
+        }
+        //hex 转 bytes
+        HexUtil_HexToBytes(item.Value, keyHex, nLen);
+    }
+
+    // 获取连接类型，0：不连接机密级，1:连接加密机但不更改生命周期及PUTKEY, 2：连接加密机，修改生命周期，putkey 默认不连接加密机
+    ConnectType_ = GetPrivateProfileIntA(CONFIG_SECTION_SERVER, CONFIG_KEY_CONNECT_TYPE, 0, configPath);
+    // 获取配置文件设置的个人化芯片类型，默认类型为HB java，类型为：3
+    ChipType_ = GetPrivateProfileIntA(CONFIG_SECTION_SERVER, CONFIG_KEY_CHIP_TYPE, 3, configPath);
+    // 操作成功日志
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, "Load config.ini succeeded", ErrTxt_);
+
+    return true;
 }
 
 uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) {
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
+    char cInfo[1024]{};
     char resp[1024]{};
 
     char cOutData[1024]{};
@@ -59,36 +369,37 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
 
     uint32_t iRetCode = 0;
 
-    _snprintf_s(cErrTxt, sizeof(cErrTxt), _TRUNCATE, "SendApdu:[%s]", pbCmd);
-    fnWriteLogType(m_nChannelHandle, APDUCMD_LEVEL, cModuleName, iRetCode, cErrTxt, cErrInfo);
+    _snprintf_s(cInfo, sizeof(cInfo), _TRUNCATE, "SendApdu:[%s]", pbCmd);
+    fnWriteLog_(ChannelHandle_, APDUCMD_LEVEL, __FUNCTION__, iRetCode, cInfo, ErrTxt_);
 
     iInLen = strlen(pbCmd);
 
-    iRetCode = fnCardCommand(cWorkData, m_nChannelHandle, iInLen, pbCmd, &iOutLen, cOutData, cErrTxt);
+    iRetCode = fnWriteCard_(WorkData_, ChannelHandle_, iInLen, pbCmd, &iOutLen, cOutData, ErrTxt_);
     cOutData[sizeof(cOutData) - 1] = '\0';
     if (iRetCode != EXEC_SUCCESS) {
-        _snprintf_s(cErrTxt, sizeof(cErrTxt), _TRUNCATE, "%s", pbCmd);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+        _snprintf_s(cInfo, sizeof(cInfo), _TRUNCATE, "%s", pbCmd);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "%s", cOutData);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "%s", cOutData);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
         return iRetCode;
     }
     if (iOutLen < 4 || static_cast<size_t>(iOutLen) >= sizeof(cOutData)) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "APDU command Resp Data Status Exception!", pbCmd);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, iRetCode, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "APDU command Resp Data Status Exception!", pbCmd);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, iRetCode, cInfo, ErrTxt_);
 
-        _snprintf_s(cErrTxt, sizeof(cErrTxt), _TRUNCATE, "Output data is [%s]", cOutData);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, iRetCode, cErrTxt, cErrInfo);
+        _snprintf_s(cInfo, sizeof(cInfo), _TRUNCATE, "Output data is [%s]", cOutData);
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, iRetCode, cInfo, ErrTxt_);
 
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Execute reader [No %03d] APDU command Exception!", m_nChannelHandle);
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 2, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Execute reader [No %03llu] APDU command Exception!",
+                  static_cast<unsigned long long>(ChannelHandle_));
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 2, cInfo, ErrTxt_);
 
         return 2;
     }
 
-    _snprintf_s(cErrTxt, sizeof(cErrTxt), _TRUNCATE, "Output data is [%s]", cOutData);
-    fnWriteLogType(m_nChannelHandle, APDUCMD_LEVEL, cModuleName, iRetCode, cErrTxt, cErrInfo);
+    _snprintf_s(cInfo, sizeof(cInfo), _TRUNCATE, "Output data is [%s]", cOutData);
+    fnWriteLog_(ChannelHandle_, APDUCMD_LEVEL, __FUNCTION__, iRetCode, cInfo, ErrTxt_);
 
     if (_strnicmp(pbCmd, "RESET", 5) != 0) {
         char cardStatus[1024]{};
@@ -104,15 +415,15 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
         if (status == 0x9000) {
             iRetCode = 0;
         } else if ((status & 0xFF00) == 0X6100) {
-            sprintf_s(cErrTxt, sizeof(cErrTxt), "APDU command [%s] execute success!", pbCmd);
-            fnWriteLogType(m_nChannelHandle, APDUCMD_LEVEL, cModuleName, EXEC_SUCCESS, cErrTxt, cErrInfo);
+            sprintf_s(cInfo, sizeof(cInfo), "APDU command [%s] execute success!", pbCmd);
+            fnWriteLog_(ChannelHandle_, APDUCMD_LEVEL, __FUNCTION__, EXEC_SUCCESS, cInfo, ErrTxt_);
 
             sprintf_s(cardStatus, sizeof(cardStatus), "00C00000%s", &cOutData[iOutLen - 2]);
             iRetCode = CardCommand(cardStatus, pbResp, respSize);
             return iRetCode;
         } else if ((status & 0xFF00) == 0X6C00) {
-            sprintf_s(cErrTxt, sizeof(cErrTxt), "APDU command [%s] execute success!", pbCmd);
-            fnWriteLogType(m_nChannelHandle, APDUCMD_LEVEL, cModuleName, EXEC_SUCCESS, cErrTxt, cErrInfo);
+            sprintf_s(cInfo, sizeof(cInfo), "APDU command [%s] execute success!", pbCmd);
+            fnWriteLog_(ChannelHandle_, APDUCMD_LEVEL, __FUNCTION__, EXEC_SUCCESS, cInfo, ErrTxt_);
 
             sprintf_s(cardStatus, sizeof(cardStatus), "%s", pbCmd, "");
             cardStatus[8] = cOutData[iOutLen - 2];
@@ -120,10 +431,10 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
             iRetCode = CardCommand(cardStatus, pbResp, respSize);
             return iRetCode;
         } else {
-            sprintf_s(cErrTxt, sizeof(cErrTxt), "APDU command [%s] status exception!", pbCmd);
-            fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
-            sprintf_s(cErrTxt, sizeof(cErrTxt), "%04X", status);
-            fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+            sprintf_s(cInfo, sizeof(cInfo), "APDU command [%s] status exception!", pbCmd);
+            fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
+            sprintf_s(cInfo, sizeof(cInfo), "%04X", status);
+            fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
             return status;
         }
     }
@@ -146,7 +457,7 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
     int32_t iRet = 0;
     int32_t icmdlen = 0;
 
-    if (bIsAuth) {
+    if (IsAuth_) {
         HexUtil_HexToBytes(pbSendBuf, pbCmd, strlen(pbCmd));
         pbSendBuf[0] |= 0x04;
         pbSendBuf[4] += 8;
@@ -154,18 +465,18 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
         bLen = bSendBufLen - 8;
         memcpy(pbTemp, pbSendBuf, bLen);
 
-        iMacCBC(pbCardKeyMacSk, bAlgSCP, pbTemp, bLen, pbInit, pbRecvBuf);
+        iMacCBC(CardKeyMacSk_, AlgSCP_, pbTemp, bLen, pbInit, pbRecvBuf);
 
-        memcpy(pbInitVec, pbRecvBuf, 8);
-        memcpy(pbSendBuf + bSendBufLen - 8, pbInitVec, 8);
+        memcpy(InitVec_, pbRecvBuf, 8);
+        memcpy(pbSendBuf + bSendBufLen - 8, InitVec_, 8);
     } else {
-        if (bSafe == 0) {
+        if (Safe_ == 0) {
             HexUtil_HexToBytes(pbSendBuf, pbCmd, strlen(pbCmd));
             icmdlen = pbSendBuf[4];
             bSendBufLen = pbSendBuf[4] + 5;
         }
 
-        if ((bSafe & 0x1) == 1) {
+        if ((Safe_ & 0x1) == 1) {
             HexUtil_HexToBytes(pbSendBuf, pbCmd, strlen(pbCmd));
             icmdlen = pbSendBuf[4];
             pbSendBuf[0] |= 0x04;
@@ -173,18 +484,18 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
             bSendBufLen = pbSendBuf[4] + 5;
 
             bLen = bSendBufLen - 8;
-            memcpy(pbTemp, pbInitVec, 8);
+            memcpy(pbTemp, InitVec_, 8);
             memcpy(pbTemp + 8, pbSendBuf, bLen);
 
-            iMacCBC(pbCardKeyMacSk, bAlgSCP, pbTemp, bLen + 8, pbInit, pbRecvBuf);
+            iMacCBC(CardKeyMacSk_, AlgSCP_, pbTemp, bLen + 8, pbInit, pbRecvBuf);
 
-            memcpy(pbInitVec, pbRecvBuf, 8);
-            memcpy(pbSendBuf + bSendBufLen - 8, pbInitVec, 8);
+            memcpy(InitVec_, pbRecvBuf, 8);
+            memcpy(pbSendBuf + bSendBufLen - 8, InitVec_, 8);
         }
 
-        if ((bSafe & 0x3) == 3) {
+        if ((Safe_ & 0x3) == 3) {
             dwTempLen = strlen(pbCmd) / 2 - 5;
-            if (bAlgSCP == 1) {
+            if (AlgSCP_ == 1) {
                 pbSendBuf[0] = (uint8_t) dwTempLen;
 
                 HexUtil_HexToBytes(pbSendBuf + 1, &pbCmd[10], dwTempLen * 2);
@@ -200,19 +511,19 @@ uint32_t CREADER::dwAPDU(const char *pbCmd, char *pbResp, size_t respSize) {
                 dwTempLen = dwTempLen + 8 - (dwTempLen % 8);
             }
             memset(pbInit, 0, 16);
-            TriDesEncryptCBC(pbCardKeyEncSk, 16, pbInit, pbSendBuf, dwTempLen, pbRecvBuf);
+            TriDesEncryptCBC(CardKeyEncSk_, 16, pbInit, pbSendBuf, dwTempLen, pbRecvBuf);
             memcpy(pbSendBuf, pbCmd, 5);
             pbSendBuf[0] |= 0x04;
             pbSendBuf[4] = (uint8_t) dwTempLen + 8;
             memcpy(pbSendBuf + 5, pbRecvBuf, dwTempLen);
-            memcpy(pbSendBuf + 5 + dwTempLen, pbInitVec, 8);
+            memcpy(pbSendBuf + 5 + dwTempLen, InitVec_, 8);
             bSendBufLen = 5 + pbSendBuf[4];
         }
     }
 
     dwTempLen = bSendBufLen;
     uint8_t tempapdu[1024]{};
-    HexUtil_BytesToHex((char *)tempapdu, pbSendBuf, dwTempLen);
+    HexUtil_BytesToHex((char *) tempapdu, pbSendBuf, dwTempLen);
 
     dwRet = CardCommand((char *) tempapdu, pbResp, respSize);
     return dwRet;
@@ -226,247 +537,247 @@ bool CREADER::bGetDGI() {
     uint8_t pbSendBuf[1024]{};
     char szTemp2[1024]{};
 
-    // 	if (strlen(Tag9F12)<=6)
-    // 		strcpy_s(Tag9F12+4, sizeof(Tag9F12) - 4, Tag50+2);
+    // 	if (strlen(Tag9F12_)<=6)
+    // 		strcpy_s(Tag9F12_+4, sizeof(Tag9F12_) - 4, Tag50_+2);
 
-    if (strlen(Tag9F53) <= 6)
-        memset(Tag9F53, 0x0, sizeof(Tag9F53));
+    if (strlen(Tag9F53_) <= 6)
+        memset(Tag9F53_, 0x0, sizeof(Tag9F53_));
 
-    if (strlen(Tag9F54) <= 6)
-        memset(Tag9F54, 0x0, sizeof(Tag9F54));
+    if (strlen(Tag9F54_) <= 6)
+        memset(Tag9F54_, 0x0, sizeof(Tag9F54_));
 
-    if (strlen(Tag9F58) <= 6)
-        memset(Tag9F58, 0x0, sizeof(Tag9F58));
+    if (strlen(Tag9F58_) <= 6)
+        memset(Tag9F58_, 0x0, sizeof(Tag9F58_));
 
-    if (strlen(Tag9F59) <= 6)
-        memset(Tag9F59, 0x0, sizeof(Tag9F59));
+    if (strlen(Tag9F59_) <= 6)
+        memset(Tag9F59_, 0x0, sizeof(Tag9F59_));
 
-    if (strlen(Tag9F5C) <= 6)
-        memset(Tag9F5C, 0x0, sizeof(Tag9F5C));
+    if (strlen(Tag9F5C_) <= 6)
+        memset(Tag9F5C_, 0x0, sizeof(Tag9F5C_));
 
-    if (strlen(Tag9F67) <= 6)
-        memset(Tag9F67, 0x0, sizeof(Tag9F67));
+    if (strlen(Tag9F67_) <= 6)
+        memset(Tag9F67_, 0x0, sizeof(Tag9F67_));
 
-    if (strlen(Tag9F68) <= 0)
-        memset(Tag9F68, 0x0, sizeof(Tag9F68));
+    if (strlen(Tag9F68_) <= 0)
+        memset(Tag9F68_, 0x0, sizeof(Tag9F68_));
 
-    if (strlen(Tag9F6B) <= 6)
-        memset(Tag9F6B, 0x0, sizeof(Tag9F6B));
+    if (strlen(Tag9F6B_) <= 6)
+        memset(Tag9F6B_, 0x0, sizeof(Tag9F6B_));
 
-    if (strlen(Tag9F6D) <= 6)
-        memset(Tag9F6D, 0x0, sizeof(Tag9F6D));
+    if (strlen(Tag9F6D_) <= 6)
+        memset(Tag9F6D_, 0x0, sizeof(Tag9F6D_));
 
-    if (strlen(Tag9F72) <= 6)
-        memset(Tag9F72, 0x0, sizeof(Tag9F72));
+    if (strlen(Tag9F72_) <= 6)
+        memset(Tag9F72_, 0x0, sizeof(Tag9F72_));
 
-    if (strlen(Tag9F73) <= 6)
-        memset(Tag9F73, 0x0, sizeof(Tag9F73));
+    if (strlen(Tag9F73_) <= 6)
+        memset(Tag9F73_, 0x0, sizeof(Tag9F73_));
 
-    if (strlen(Tag9F75) <= 6)
-        memset(Tag9F75, 0x0, sizeof(Tag9F75));
+    if (strlen(Tag9F75_) <= 6)
+        memset(Tag9F75_, 0x0, sizeof(Tag9F75_));
 
-    if (strlen(Tag9F51) <= 6)
-        memset(Tag9F51, 0x0, sizeof(Tag9F51));
+    if (strlen(Tag9F51_) <= 6)
+        memset(Tag9F51_, 0x0, sizeof(Tag9F51_));
 
-    if (strlen(Tag9F52) <= 6)
-        memset(Tag9F52, 0x0, sizeof(Tag9F52));
+    if (strlen(Tag9F52_) <= 6)
+        memset(Tag9F52_, 0x0, sizeof(Tag9F52_));
 
-    if (strlen(Tag9F56) <= 6)
-        memset(Tag9F56, 0x0, sizeof(Tag9F56));
+    if (strlen(Tag9F56_) <= 6)
+        memset(Tag9F56_, 0x0, sizeof(Tag9F56_));
 
-    if (strlen(Tag9F57) <= 6)
-        memset(Tag9F57, 0x0, sizeof(Tag9F57));
+    if (strlen(Tag9F57_) <= 6)
+        memset(Tag9F57_, 0x0, sizeof(Tag9F57_));
 
-    if (strlen(Tag9F6C) <= 6)
-        memset(Tag9F6C, 0x0, sizeof(Tag9F6C));
+    if (strlen(Tag9F6C_) <= 6)
+        memset(Tag9F6C_, 0x0, sizeof(Tag9F6C_));
 
-    if (strlen(Tag9F76) <= 6)
-        memset(Tag9F76, 0x0, sizeof(Tag9F76));
+    if (strlen(Tag9F76_) <= 6)
+        memset(Tag9F76_, 0x0, sizeof(Tag9F76_));
 
-    if (strlen(Tag92) <= 6)
-        memset(Tag92, 0x0, sizeof(Tag92));
+    if (strlen(Tag92_) <= 6)
+        memset(Tag92_, 0x0, sizeof(Tag92_));
 
-    strcpy_s(DCTag94, sizeof(DCTag94), "940C080102001001030118010400");
-    strcpy_s(ECTag94, sizeof(ECTag94), "941008010200180104002001030120070700");
-    strcpy_s(QTag94, sizeof(QTag94), "941018010100180304002801030128070700");
+    strcpy_s(DCTag94_, sizeof(DCTag94_), "940C080102001001030118010400");
+    strcpy_s(ECTag94_, sizeof(ECTag94_), "941008010200180104002001030120070700");
+    strcpy_s(QTag94_, sizeof(QTag94_), "941018010100180304002801030128070700");
 
-    strcpy_s(DCTagS94, sizeof(DCTagS94), "941008010200100406011801020018050500");
-    strcpy_s(ECTagS94, sizeof(ECTagS94), "941008010200180102001805050020040701");
-    strcpy_s(QTagS94, sizeof(QTagS94), "940C180101001805050028040701");
+    strcpy_s(DCTagS94_, sizeof(DCTagS94_), "941008010200100406011801020018050500");
+    strcpy_s(ECTagS94_, sizeof(ECTagS94_), "941008010200180102001805050020040701");
+    strcpy_s(QTagS94_, sizeof(QTagS94_), "940C180101001805050028040701");
 
-    DGI(DGI9200, sizeof(DGI9200), "9200", "%s", Tag9F10);
+    DGI(DGI9200_, sizeof(DGI9200_), "9200", "%s", Tag9F10_);
 
-    DGI(DGI9201, sizeof(DGI9201), "9201", "%s", TagS9F10);
+    DGI(DGI9201_, sizeof(DGI9201_), "9201", "%s", TagS9F10_);
 
-    DGI(DGI9104, sizeof(DGI9104), "9104", "%s%s", Tag82, DCTag94);
+    DGI(DGI9104_, sizeof(DGI9104_), "9104", "%s%s", Tag82_, DCTag94_);
 
-    DGI(DGI9105, sizeof(DGI9105), "9105", "%s%s", Tag82, DCTagS94);
+    DGI(DGI9105_, sizeof(DGI9105_), "9105", "%s%s", Tag82_, DCTagS94_);
 
-    DGI(DGI9203, sizeof(DGI9203), "9203", "%s%s", ECTag82, ECTag94);
+    DGI(DGI9203_, sizeof(DGI9203_), "9203", "%s%s", ECTag82_, ECTag94_);
 
-    DGI(DGI9207, sizeof(DGI9207), "9207", "%s%s%s", QTag82, QTag94, QTag9F10);
+    DGI(DGI9207_, sizeof(DGI9207_), "9207", "%s%s%s", QTag82_, QTag94_, QTag9F10_);
 
-    DGI(DGI9303, sizeof(DGI9303), "9303", "%s%s", ECTag82, ECTagS94);
+    DGI(DGI9303_, sizeof(DGI9303_), "9303", "%s%s", ECTag82_, ECTagS94_);
 
-    DGI(DGI9307, sizeof(DGI9307), "9307", "%s%s%s", QTag82, QTagS94, QTagS9F10);
+    DGI(DGI9307_, sizeof(DGI9307_), "9307", "%s%s%s", QTag82_, QTagS94_, QTagS9F10_);
 
-    DGI(DGI9211, sizeof(DGI9211), "9211", "%s", QTagS9F10); // FM 专用
-
-    memset(szTemp, 0, sizeof(szTemp));
-    strcpy_s(TagBF0C, sizeof(TagBF0C), TLV(0xBF0C, "%s%s", Tag9F4D, TagDF4D).c_str());
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0xA5, "%s%s%s%s%s", Tag50, Tag87, ECTag9F38, Tag5F2D, TagBF0C).c_str());
-    DGI(DGI9102, sizeof(DGI9102), "9102", "%s", szTemp);
+    DGI(DGI9211_, sizeof(DGI9211_), "9211", "%s", QTagS9F10_); // FM 专用
 
     memset(szTemp, 0, sizeof(szTemp));
-    memset(TagBF0C, 0, sizeof(TagBF0C));
-    strcpy_s(TagBF0C, sizeof(TagBF0C), TLV(0xBF0C, "%s", TagDF61).c_str());
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0xA5, "%s%s%s%s%s", Tag50, Tag87, qTag9F38, Tag5F2D, TagBF0C).c_str());
-    DGI(DGI9103, sizeof(DGI9103), "9103", "%s", szTemp);
+    strcpy_s(TagBF0C_, sizeof(TagBF0C_), TLV(0xBF0C, "%s%s", Tag9F4D_, TagDF4D_).c_str());
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0xA5, "%s%s%s%s%s", Tag50_, Tag87_, ECTag9F38_, Tag5F2D_, TagBF0C_).c_str());
+    DGI(DGI9102_, sizeof(DGI9102_), "9102", "%s", szTemp);
+
+    memset(szTemp, 0, sizeof(szTemp));
+    memset(TagBF0C_, 0, sizeof(TagBF0C_));
+    strcpy_s(TagBF0C_, sizeof(TagBF0C_), TLV(0xBF0C, "%s", TagDF61_).c_str());
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0xA5, "%s%s%s%s%s", Tag50_, Tag87_, qTag9F38_, Tag5F2D_, TagBF0C_).c_str());
+    DGI(DGI9103_, sizeof(DGI9103_), "9103", "%s", szTemp);
 
     memset(szTemp1, 0, sizeof(szTemp1));
-    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0xA5, "%s%s%s", Tag88, Tag5F2D, Tag9F11).c_str());
-    DGI(DGIec9102, sizeof(DGIec9102), "9102", "%s", szTemp1);
+    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0xA5, "%s%s%s", Tag88_, Tag5F2D_, Tag9F11_).c_str());
+    DGI(DGIec9102_, sizeof(DGIec9102_), "9102", "%s", szTemp1);
 
     memset(szTemp1, 0, sizeof(szTemp1));
     memset(szTemp2, 0, sizeof(szTemp2));
-    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0x61, "%s%s%s%s", Tag4F, Tag50, Tag9F12, Tag87).c_str());
+    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0x61, "%s%s%s%s", Tag4F_, Tag50_, Tag9F12_, Tag87_).c_str());
     strcpy_s(szTemp2, sizeof(szTemp2), TLV(0x70, "%s", szTemp1).c_str());
-    DGI(DGIec0101, sizeof(DGIec0101), "0101", "%s", szTemp2);
+    DGI(DGIec0101_, sizeof(DGIec0101_), "0101", "%s", szTemp2);
 
     memset(szTemp1, 0, sizeof(szTemp1));
     memset(szTemp2, 0, sizeof(szTemp2));
     memset(szTemp, 0, sizeof(szTemp));
-    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0x61, "%s%s%s", Tag4F, Tag50, Tag87).c_str());
+    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0x61, "%s%s%s", Tag4F_, Tag50_, Tag87_).c_str());
     strcpy_s(szTemp2, sizeof(szTemp2), TLV(0xBF0C, "%s", szTemp1).c_str());
     strcpy_s(szTemp, sizeof(szTemp), TLV(0xA5, "%s", szTemp2).c_str());
-    DGI(DGIq9102, sizeof(DGIq9102), "9102", "%s", szTemp);
+    DGI(DGIq9102_, sizeof(DGIq9102_), "9102", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", Tag57, Tag9F1F).c_str());
-    DGI(DGI0101, sizeof(DGI0101), "0101", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", Tag57_, Tag9F1F_).c_str());
+    DGI(DGI0101_, sizeof(DGI0101_), "0101", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag5F20).c_str());
-    DGI(DGI0102, sizeof(DGI0102), "0102", "%s", szTemp);
-
-    // X003|61|5F24,5F25,5A,5F34,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A,8C,8D
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24, Tag5F25, Tag5A, Tag5F34, Tag9F07, Tag8E, Tag9F0D,
-                                         Tag9F0E, Tag9F0F, Tag5F28, Tag9F08, Tag9F4A, Tag8C, Tag8D)
-             .c_str());
-    DGI(DGI0201, sizeof(DGI0201), "0201", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63).c_str());
-    DGI(DGI0202, sizeof(DGI0202), "0202", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", DCTag9F46, Tag9F47, Tag9F48).c_str());
-    DGI(DGI0203, sizeof(DGI0203), "0203", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag5F20_).c_str());
+    DGI(DGI0102_, sizeof(DGI0102_), "0102", "%s", szTemp);
 
     // X003|61|5F24,5F25,5A,5F34,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A,8C,8D
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24, Tag5F25, Tag5A, Tag5F34, Tag9F07, Tag8E, Tag9F0D,
-                                         Tag9F0E, Tag9F0F, Tag5F28, Tag9F08, Tag9F4A, Tag8C, Tag8D)
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24_, Tag5F25_, Tag5A_, Tag5F34_, Tag9F07_, Tag8E_, Tag9F0D_,
+                                         Tag9F0E_, Tag9F0F_, Tag5F28_, Tag9F08_, Tag9F4A_, Tag8C_, Tag8D_)
              .c_str());
-    DGI(DGI0204, sizeof(DGI0204), "0204", "%s", szTemp);
+    DGI(DGI0201_, sizeof(DGI0201_), "0201", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63).c_str());
-    DGI(DGI0205, sizeof(DGI0205), "0205", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63_).c_str());
+    DGI(DGI0202_, sizeof(DGI0202_), "0202", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", DCTagS9F46).c_str());
-    DGI(DGI0206, sizeof(DGI0206), "0206", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", Tag5F30, Tag9F42, Tag9F49).c_str());
-    DGI(DGI0301, sizeof(DGI0301), "0301", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", Tag9F14, Tag9F23).c_str());
-    DGI(DGI0302, sizeof(DGI0302), "0302", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag90).c_str());
-    DGI(DGI0303, sizeof(DGI0303), "0303", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", Tag9F32, Tag92, Tag8F).c_str());
-    DGI(DGI0304, sizeof(DGI0304), "0304", "%s", szTemp);
-
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", TagS8F, TagS90).c_str());
-    DGI(DGI0305, sizeof(DGI0305), "0305", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", DCTag9F46_, Tag9F47_, Tag9F48_).c_str());
+    DGI(DGI0203_, sizeof(DGI0203_), "0203", "%s", szTemp);
 
     // X003|61|5F24,5F25,5A,5F34,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A,8C,8D
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24, Tag5F25, Tag5A, Tag5F34, Tag9F07, qTag8E,
-                                         qTag9F0D, qTag9F0E, qTag9F0F, Tag5F28, Tag9F08, Tag9F4A, Tag8C, Tag8D)
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24_, Tag5F25_, Tag5A_, Tag5F34_, Tag9F07_, Tag8E_, Tag9F0D_,
+                                         Tag9F0E_, Tag9F0F_, Tag5F28_, Tag9F08_, Tag9F4A_, Tag8C_, Tag8D_)
              .c_str());
-    DGI(DGI0401, sizeof(DGI0401), "0401", "%s", szTemp);
+    DGI(DGI0204_, sizeof(DGI0204_), "0204", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63).c_str());
-    DGI(DGI0402, sizeof(DGI0402), "0402", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63_).c_str());
+    DGI(DGI0205_, sizeof(DGI0205_), "0205", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", ECTag9F46, Tag9F47, Tag9F48).c_str());
-    DGI(DGI0403, sizeof(DGI0403), "0403", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", DCTagS9F46_).c_str());
+    DGI(DGI0206_, sizeof(DGI0206_), "0206", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", Tag5F30_, Tag9F42_, Tag9F49_).c_str());
+    DGI(DGI0301_, sizeof(DGI0301_), "0301", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", Tag9F14_, Tag9F23_).c_str());
+    DGI(DGI0302_, sizeof(DGI0302_), "0302", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag90_).c_str());
+    DGI(DGI0303_, sizeof(DGI0303_), "0303", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", Tag9F32_, Tag92_, Tag8F_).c_str());
+    DGI(DGI0304_, sizeof(DGI0304_), "0304", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", TagS8F_, TagS90_).c_str());
+    DGI(DGI0305_, sizeof(DGI0305_), "0305", "%s", szTemp);
 
     // X003|61|5F24,5F25,5A,5F34,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A,8C,8D
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24, Tag5F25, Tag5A, Tag5F34, Tag9F07, qTag8E,
-                                         qTag9F0D, qTag9F0E, qTag9F0F, Tag5F28, Tag9F08, Tag9F4A, Tag8C, Tag8D)
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24_, Tag5F25_, Tag5A_, Tag5F34_, Tag9F07_, qTag8E_,
+                                         qTag9F0D_, qTag9F0E_, qTag9F0F_, Tag5F28_, Tag9F08_, Tag9F4A_, Tag8C_, Tag8D_)
              .c_str());
-    DGI(DGI0404, sizeof(DGI0404), "0404", "%s", szTemp);
+    DGI(DGI0401_, sizeof(DGI0401_), "0401", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63).c_str());
-    DGI(DGI0405, sizeof(DGI0405), "0405", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63_).c_str());
+    DGI(DGI0402_, sizeof(DGI0402_), "0402", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", ECTagS9F46).c_str());
-    DGI(DGI0406, sizeof(DGI0406), "0406", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", ECTag9F46_, Tag9F47_, Tag9F48_).c_str());
+    DGI(DGI0403_, sizeof(DGI0403_), "0403", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F74).c_str());
-    DGI(DGI0407, sizeof(DGI0407), "0407", "%s", szTemp);
+    // X003|61|5F24,5F25,5A,5F34,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A,8C,8D
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag5F24_, Tag5F25_, Tag5A_, Tag5F34_, Tag9F07_, qTag8E_,
+                                         qTag9F0D_, qTag9F0E_, qTag9F0F_, Tag5F28_, Tag9F08_, Tag9F4A_, Tag8C_, Tag8D_)
+             .c_str());
+    DGI(DGI0404_, sizeof(DGI0404_), "0404", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63_).c_str());
+    DGI(DGI0405_, sizeof(DGI0405_), "0405", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", ECTagS9F46_).c_str());
+    DGI(DGI0406_, sizeof(DGI0406_), "0406", "%s", szTemp);
+
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F74_).c_str());
+    DGI(DGI0407_, sizeof(DGI0407_), "0407", "%s", szTemp);
 
     // X003|50|5F24,5F25,5A,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s", Tag5F24, Tag5F25, Tag5A, Tag9F07, qTag8E, qTag9F0D, qTag9F0E,
-                                         qTag9F0F, Tag5F28, Tag9F08, Tag9F4A)
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s", Tag5F24_, Tag5F25_, Tag5A_, Tag9F07_, qTag8E_, qTag9F0D_, qTag9F0E_,
+                                         qTag9F0F_, Tag5F28_, Tag9F08_, Tag9F4A_)
              .c_str());
-    DGI(DGI0501, sizeof(DGI0501), "0501", "%s", szTemp);
+    DGI(DGI0501_, sizeof(DGI0501_), "0501", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63).c_str());
-    DGI(DGI0502, sizeof(DGI0502), "0502", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63_).c_str());
+    DGI(DGI0502_, sizeof(DGI0502_), "0502", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", QTag9F46, Tag9F47, Tag9F48).c_str());
-    DGI(DGI0503, sizeof(DGI0503), "0503", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s", QTag9F46_, Tag9F47_, Tag9F48_).c_str());
+    DGI(DGI0503_, sizeof(DGI0503_), "0503", "%s", szTemp);
 
     // X003|50|5F24,5F25,5A,9F07,8E,9F0D,9F0E,9F0F,5F28,9F08,9F4A
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s", Tag5F24, Tag5F25, Tag5A, Tag9F07, qTag8E, qTag9F0D, qTag9F0E,
-                                         qTag9F0F, Tag5F28, Tag9F08, Tag9F4A)
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s%s%s%s%s%s%s%s%s%s", Tag5F24_, Tag5F25_, Tag5A_, Tag9F07_, qTag8E_, qTag9F0D_, qTag9F0E_,
+                                         qTag9F0F_, Tag5F28_, Tag9F08_, Tag9F4A_)
              .c_str());
-    DGI(DGI0504, sizeof(DGI0504), "0504", "%s", szTemp);
+    DGI(DGI0504_, sizeof(DGI0504_), "0504", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63).c_str());
-    DGI(DGI0505, sizeof(DGI0505), "0505", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", Tag9F63_).c_str());
+    DGI(DGI0505_, sizeof(DGI0505_), "0505", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", QTagS9F46).c_str());
-    DGI(DGI0506, sizeof(DGI0506), "0506", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s", QTagS9F46_).c_str());
+    DGI(DGI0506_, sizeof(DGI0506_), "0506", "%s", szTemp);
 
-    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", Tag9F74, Tag9F69).c_str());
-    DGI(DGI0507, sizeof(DGI0507), "0507", "%s", szTemp);
+    strcpy_s(szTemp, sizeof(szTemp), TLV(0x70, "%s%s", Tag9F74_, Tag9F69_).c_str());
+    DGI(DGI0507_, sizeof(DGI0507_), "0507", "%s", szTemp);
 
-    DGI(DGI0D01, sizeof(DGI0D01), "0D01", "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag9F58, Tag9F59, Tag9F53, Tag9F72, Tag9F54, Tag9F75,
-        Tag9F73, Tag9F5C, Tag9F77, Tag9F78, Tag9F79, Tag9F5D, Tag9F6D, Tag9F68, Tag9F6B, Tag9F6C, TagDF62, TagDF63);
-    DGI(DGI0E01, sizeof(DGI0E01), "0E01", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag9F4F, Tag9F51, Tag9F52, Tag9F56, Tag9F57, Tag9F76, Tag9F36,
-        Tag57, Tag5F20, Tag5F34, TagDF4F, Tag9F63);
+    DGI(DGI0D01_, sizeof(DGI0D01_), "0D01", "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", Tag9F58_, Tag9F59_, Tag9F53_, Tag9F72_, Tag9F54_, Tag9F75_,
+        Tag9F73_, Tag9F5C_, Tag9F77_, Tag9F78_, Tag9F79_, Tag9F5D_, Tag9F6D_, Tag9F68_, Tag9F6B_, Tag9F6C_, TagDF62_, TagDF63_);
+    DGI(DGI0E01_, sizeof(DGI0E01_), "0E01", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag9F4F_, Tag9F51_, Tag9F52_, Tag9F56_, Tag9F57_, Tag9F76_, Tag9F36_,
+        Tag57_, Tag5F20_, Tag5F34_, TagDF4F_, Tag9F63_);
 
-    // DGI(DGI0D01, sizeof(DGI0D01), "0D01",
-    // "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",Tag9F58,Tag9F59,Tag9F53,Tag9F72,Tag9F54,Tag9F75,Tag9F5C,Tag9F77,Tag9F78,Tag9F79,Tag9F5D,Tag9F6D,Tag9F68,Tag9F6B,Tag9F6C,TagDF62,TagDF63);
-    // DGI(DGI0E01, sizeof(DGI0E01), "0E01",
-    // "%s%s%s%s%s%s%s%s%s%s%s%s",Tag9F4F,Tag9F51,Tag9F52,Tag9F56,Tag9F57,Tag9F36,Tag57,Tag5F20,Tag5F34,TagDF4F,Tag9F13,Tag9F63);
+    // DGI(DGI0D01_, sizeof(DGI0D01_), "0D01",
+    // "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",Tag9F58_,Tag9F59_,Tag9F53_,Tag9F72_,Tag9F54_,Tag9F75_,Tag9F5C_,Tag9F77_,Tag9F78_,Tag9F79_,Tag9F5D_,Tag9F6D_,Tag9F68_,Tag9F6B_,Tag9F6C_,TagDF62_,TagDF63_);
+    // DGI(DGI0E01_, sizeof(DGI0E01_), "0E01",
+    // "%s%s%s%s%s%s%s%s%s%s%s%s",Tag9F4F_,Tag9F51_,Tag9F52_,Tag9F56_,Tag9F57_,Tag9F36_,Tag57_,Tag5F20_,Tag5F34_,TagDF4F_,Tag9F13_,Tag9F63_);
 
-    sprintf_s(DGIA001, sizeof(DGIA001), "%s%02x%s", "A001", 0x54,
+    sprintf_s(DGIA001_, sizeof(DGIA001_), "%s%02x%s", "A001", 0x54,
               "13010000FF000014010000FF000015010000FF000016010000FF000017010000FF000018010000FF000019010000FF00001A010000"
               "FF00001B010000FF00001C010000FF00001D010000FF00001E020000800A80");
 
-    DGI(DGI8020, sizeof(DGI8020), "8020", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag802013, Tag802014, Tag802015, Tag802016, Tag802017, Tag802018,
-        Tag802019, Tag80201A, Tag80201B, Tag80201C, Tag80201D, Tag80201E);
-    DGI(DGI9020, sizeof(DGI9020), "9020", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag902013, Tag902014, Tag902015, Tag902016, Tag902017, Tag902018,
-        Tag902019, Tag90201A, Tag90201B, Tag90201C, Tag90201D, Tag90201E);
+    DGI(DGI8020_, sizeof(DGI8020_), "8020", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag802013_, Tag802014_, Tag802015_, Tag802016_, Tag802017_, Tag802018_,
+        Tag802019_, Tag80201A_, Tag80201B_, Tag80201C_, Tag80201D_, Tag80201E_);
+    DGI(DGI9020_, sizeof(DGI9020_), "9020", "%s%s%s%s%s%s%s%s%s%s%s%s", Tag902013_, Tag902014_, Tag902015_, Tag902016_, Tag902017_, Tag902018_,
+        Tag902019_, Tag90201A_, Tag90201B_, Tag90201C_, Tag90201D_, Tag90201E_);
 
     // 	TriDesEncrypt(pbSendBuf, pbInit, 8, pbTemp);
-    // 	DGI(DGI9020, sizeof(DGI9020), "9020", "%s%s%s%s%s%s%s%s%s%s%s%s",
-    // EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp,EMV_CKV_EXApp);
+    // 	DGI(DGI9020_, sizeof(DGI9020_), "9020", "%s%s%s%s%s%s%s%s%s%s%s%s",
+    // EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_,EMV_CKV_EXApp_);
 
-    memset(DGI8401, 0, sizeof(DGI8401));
+    memset(DGI8401_, 0, sizeof(DGI8401_));
     memset(pbTemp, 0, 1024);
-    memcpy(pbTemp, DCTagS9F46 + 48, 128);
-    sprintf_s(DGI8401, sizeof(DGI8401), "%s%s", "840140", pbTemp);
+    memcpy(pbTemp, DCTagS9F46_ + 48, 128);
+    sprintf_s(DGI8401_, sizeof(DGI8401_), "%s%s", "840140", pbTemp);
 
     return true;
 }
@@ -478,38 +789,38 @@ uint32_t CREADER::dwStroeData(const char *DGI) {
     char Temp_DGI[1024]{};
     uint32_t dwTempLen = 0;
     dwTempLen = strlen(DGI);
-    if (bSafe != 0) {
-        if (iChipType == DTJAVA_CARD || iChipType == DTJAVA_SB_CARD) {
+    if (Safe_ != 0) {
+        if (ChipType_ == DTJAVA_CARD || ChipType_ == DTJAVA_SB_CARD) {
             if (dwTempLen / 2 >= 0xF7) {
                 memcpy(Temp_DGI, DGI, 0xF7 * 2);
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xF7%s", P1P2, Temp_DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xF7%s", P1P2_, Temp_DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
                 else
                     return dwRet;
 
                 memset(Temp_DGI, 0x0, sizeof(Temp_DGI));
                 memcpy(Temp_DGI, DGI + 0xF7 * 2, dwTempLen - 0xF7 * 2);
                 int32_t data_len = dwTempLen - 0xF7 * 2;
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2, data_len / 2, Temp_DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2_, data_len / 2, Temp_DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
             } else {
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2, strlen(DGI) / 2, DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2_, strlen(DGI) / 2, DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
             }
-        } else if (iChipType == FM_JAVA_CARD || iChipType == FM_JAVA_9318_CARD) {
+        } else if (ChipType_ == FM_JAVA_CARD || ChipType_ == FM_JAVA_9318_CARD) {
             if (dwTempLen / 2 >= 0xF7) {
                 memcpy(Temp_DGI, DGI, 0xF7 * 2);
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xF7%s", P1P2, Temp_DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xF7%s", P1P2_, Temp_DGI);
                 pbSendBuf[15] = 0x43;
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
                 else
                     return dwRet;
 
@@ -523,76 +834,76 @@ uint32_t CREADER::dwStroeData(const char *DGI) {
                 //		memcpy(Temp_DGI,DGI+0xF7*2,dwTempLen-0xF7*2);
                 int32_t data_len = 10;
 
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2, data_len / 2, Temp_DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2_, data_len / 2, Temp_DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
             } else {
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2, strlen(DGI) / 2, DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2_, strlen(DGI) / 2, DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
             }
-        } else // if (iChipType == HBJAVA_CARD)
+        } else // if (ChipType_ == HBJAVA_CARD)
         {
             if (dwTempLen / 2 >= 0xF0) {
                 memcpy(Temp_DGI, DGI, 0xF0 * 2);
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xF0%s", P1P2, Temp_DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xF0%s", P1P2_, Temp_DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
                 else
                     return dwRet;
 
                 memset(Temp_DGI, 0x0, sizeof(Temp_DGI));
                 memcpy(Temp_DGI, DGI + 0xF0 * 2, dwTempLen - 0xF0 * 2);
                 int32_t data_len = dwTempLen - 0xF0 * 2;
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2, data_len / 2, Temp_DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2_, data_len / 2, Temp_DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
             } else {
-                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2, strlen(DGI) / 2, DGI);
+                sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2_, strlen(DGI) / 2, DGI);
                 dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
                 if (dwRet == 0x0)
-                    P1P2++;
+                    P1P2_++;
             }
         }
     } else {
         if (dwTempLen / 2 >= 0xFF) {
             memcpy(Temp_DGI, DGI, 0xFF * 2);
-            sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xFF%s", P1P2, Temp_DGI);
-            if (iChipType == FM_JAVA_CARD || iChipType == FM_JAVA_9318_CARD)
+            sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02xFF%s", P1P2_, Temp_DGI);
+            if (ChipType_ == FM_JAVA_CARD || ChipType_ == FM_JAVA_9318_CARD)
                 pbSendBuf[15] = 0x43;
 
             dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
             if (dwRet == 0x0)
-                P1P2++;
+                P1P2_++;
             else
                 return dwRet;
 
             memset(Temp_DGI, 0x0, sizeof(Temp_DGI));
             memset(pbSendBuf, 0x0, sizeof(pbSendBuf));
-            if (iChipType == FM_JAVA_CARD || iChipType == FM_JAVA_9318_CARD) {
+            if (ChipType_ == FM_JAVA_CARD || ChipType_ == FM_JAVA_9318_CARD) {
                 memcpy(Temp_DGI, DGI, 4);
                 memcpy(Temp_DGI + 4, "02", 2);
                 memcpy(Temp_DGI + 6, DGI + 0xFF * 2, dwTempLen - 0xFF * 2);
             } else
                 memcpy(Temp_DGI, DGI + 0xFF * 2, dwTempLen - 0xFF * 2);
             int32_t data_len = 0;
-            if (iChipType == FM_JAVA_CARD || iChipType == FM_JAVA_9318_CARD)
+            if (ChipType_ == FM_JAVA_CARD || ChipType_ == FM_JAVA_9318_CARD)
                 data_len = 10;
             else
                 data_len = dwTempLen - 0xFF * 2;
-            sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2, data_len / 2, Temp_DGI);
+            sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02x%s", P1P2_, data_len / 2, Temp_DGI);
             dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
             if (dwRet == 0x0)
-                P1P2++;
+                P1P2_++;
         } else {
-            sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2, strlen(DGI) / 2, DGI);
+            sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E200%02x%02llx%s", P1P2_, strlen(DGI) / 2, DGI);
             dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
             if (dwRet == 0x0)
-                P1P2++;
+                P1P2_++;
         }
     }
     return dwRet;
@@ -604,11 +915,11 @@ uint32_t CREADER::dwLastStroeData(const char *DGI) {
     char pbSendBuf[1024]{};
     char pbRecvBuf[1024]{};
 
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E280%02x%02llx%s", P1P2, strlen(DGI) / 2, DGI);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E280%02x%02llx%s", P1P2_, strlen(DGI) / 2, DGI);
 
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet == 0x0)
-        P1P2 = 0;
+        P1P2_ = 0;
 
     return dwRet;
 }
@@ -642,12 +953,11 @@ bool CREADER::bGetTag(uint8_t *pbDataBuf, uint32_t dwDataLen) {
     return true;
 }
 
-int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
+bool CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
     uint32_t dwRet = 0;
     char szTag[10]{};
     char pbDataBuf[2048]{}, pbReDataBuf[2048]{};
     uint8_t pbTemp[1024]{}, pbTemp1[1024]{};
-    uint8_t pbKey[20]{};
     uint8_t pbInitZero[10]{};
     char szWrite[200]{};
 
@@ -664,18 +974,16 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
         // 解码后解密
         memcpy(pbTemp, pbDataBuf, wLen);
         if ((memcmp(szTag, "EF", 2) == 0) || (memcmp(szTag, "9F1F", 4) == 0) || (memcmp(szTag, "0057", 4) == 0)) {
-            if (iConnectType == 0) {
-                HexUtil_HexToBytes(pbKey, szTranKey, 32);
-
+            if (ConnectType_ == 0) {
                 if (wLen > 0) // EF02为空
                 {
                     if (memcmp(szTag, "EF02", 4) == 0)
-                        TriDesDecrypt(pbKey, pbTemp, wLen - 4, pbTemp1);
+                        TriDesDecrypt(TranKey_, pbTemp, wLen - 4, pbTemp1);
                         // 					else if (memcmp(szTag, "0057", 4) == 0)
                         // 						TriDesDecrypt(pbKey, pbTemp, 80, pbTemp1);
                     else
-                        TriDesDecrypt(pbKey, pbTemp, wLen, pbTemp1);
-                    nDataLenIn = wLen;
+                        TriDesDecrypt(TranKey_, pbTemp, wLen, pbTemp1);
+                    DataLenIn_ = wLen;
                 }
             } else {
                 if (memcmp(szTag, "EF11", 4) == 0) {
@@ -683,9 +991,9 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                 }
 
                 if ((memcmp(szTag, "EF02", 4) == 0) && (wLen > 0))
-                    nDataLenIn = wLen - 4;
+                    DataLenIn_ = wLen - 4;
                 else
-                    nDataLenIn = wLen;
+                    DataLenIn_ = wLen;
                 if (wLen > 8) {
                     char data1[2048]{};
                     char data2[2048]{};
@@ -698,46 +1006,50 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
 
                     memset(pbTemp1, 0, sizeof(pbTemp1));
 
-                    int32_t dwRet = m_hsm.iDecrypt_zek_Manu(data2, wLen * 2, (char *) data1, &m_nDataLenOut);
+                    if (!Hsm_) {
+                        sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d HSM interface is not initialized", __FUNCTION__, __LINE__);
+                        return false;
+                    }
+                    int32_t dwRet = Hsm_->iDecrypt_zek_Manu(data2, wLen * 2, (char *) data1, &m_nDataLenOut);
                     if (dwRet != 0) {
-                        return 109;
+                        return false;
                     }
                     HexUtil_HexToBytes((uint8_t *) pbTemp1, data1, m_nDataLenOut * 2);
                 }
             }
         }
         if ((memcmp(szTag, "EF02", 4) == 0) && (wLen > 0)) {
-            nDataLenIn = pbTemp1[11];
+            DataLenIn_ = pbTemp1[11];
             nDataLenOut = 12;
-            if ((nDataLenIn % 8) != 0) {
-                nDataLenIn--;
+            if ((DataLenIn_ % 8) != 0) {
+                DataLenIn_--;
                 nDataLenOut++;
             }
-            HexUtil_BytesToHex(ICC_RSA_N, pbTemp1 + nDataLenOut, nDataLenIn);
-            nDataLenOut += (nDataLenIn + 6);
-            nDataLenIn = pbTemp1[nDataLenOut - 1];
-            if ((nDataLenIn % 8) != 0) {
-                nDataLenIn--;
+            HexUtil_BytesToHex(ICC_RSA_N_, pbTemp1 + nDataLenOut, DataLenIn_);
+            nDataLenOut += (DataLenIn_ + 6);
+            DataLenIn_ = pbTemp1[nDataLenOut - 1];
+            if ((DataLenIn_ % 8) != 0) {
+                DataLenIn_--;
                 nDataLenOut++;
             }
-            HexUtil_BytesToHex(ICC_RSA_D, pbTemp1 + nDataLenOut, nDataLenIn);
-            ErrLog(const_cast<char *>("ICC_RSA_N"), nullptr, 0);
-            ErrLog(ICC_RSA_N, nullptr, 0);
+            HexUtil_BytesToHex(ICC_RSA_D_, pbTemp1 + nDataLenOut, DataLenIn_);
+            ErrLog(const_cast<char *>("ICC_RSA_N_"), nullptr, 0);
+            ErrLog(ICC_RSA_N_, nullptr, 0);
         } else if (memcmp(szTag, "EF12", 4) == 0) {
-            HexUtil_BytesToHex(ICC_RSA_P, pbTemp1, wLen);
-            ErrLog(ICC_RSA_P, nullptr, 0);
+            HexUtil_BytesToHex(ICC_RSA_P_, pbTemp1, wLen);
+            ErrLog(ICC_RSA_P_, nullptr, 0);
         } else if (memcmp(szTag, "EF13", 4) == 0) {
-            HexUtil_BytesToHex(ICC_RSA_Q, pbTemp1, wLen);
-            ErrLog(ICC_RSA_Q, nullptr, 0);
+            HexUtil_BytesToHex(ICC_RSA_Q_, pbTemp1, wLen);
+            ErrLog(ICC_RSA_Q_, nullptr, 0);
         } else if (memcmp(szTag, "EF14", 4) == 0) {
-            HexUtil_BytesToHex(ICC_RSA_dp, pbTemp1, wLen);
-            ErrLog(ICC_RSA_dp, nullptr, 0);
+            HexUtil_BytesToHex(ICC_RSA_dp_, pbTemp1, wLen);
+            ErrLog(ICC_RSA_dp_, nullptr, 0);
         } else if (memcmp(szTag, "EF15", 4) == 0) {
-            HexUtil_BytesToHex(ICC_RSA_dq, pbTemp1, wLen);
-            ErrLog(ICC_RSA_dq, nullptr, 0);
+            HexUtil_BytesToHex(ICC_RSA_dq_, pbTemp1, wLen);
+            ErrLog(ICC_RSA_dq_, nullptr, 0);
         } else if (memcmp(szTag, "EF16", 4) == 0) {
-            HexUtil_BytesToHex(ICC_RSA_Qinv, pbTemp1, wLen);
-            ErrLog(ICC_RSA_Qinv, nullptr, 0);
+            HexUtil_BytesToHex(ICC_RSA_Qinv_, pbTemp1, wLen);
+            ErrLog(ICC_RSA_Qinv_, nullptr, 0);
         } else if (memcmp(szTag, "0057", 4) == 0) {
             char szTemp1[600]{};
             int32_t i = 0, nLen = 0;
@@ -748,12 +1060,12 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                 }
             }
             memcpy(szTemp1, pbTemp1, nLen);
-            sprintf_s(Tag57, sizeof(Tag57), "%s%02x%s", "57", nLen / 2, szTemp1);
-            ErrLog(Tag57, nullptr, 0);
+            sprintf_s(Tag57_, sizeof(Tag57_), "%s%02x%s", "57", nLen / 2, szTemp1);
+            ErrLog(Tag57_, nullptr, 0);
         } else if (memcmp(szTag, "9F1F", 4) == 0) {
             sprintf_s(pbDataBuf, sizeof(pbDataBuf), "%.2x", wLen);
             HexUtil_BytesToHex(&pbDataBuf[2], pbTemp1, wLen);
-            strcat_s(Tag9F1F, sizeof(Tag9F1F), pbDataBuf);
+            strcat_s(Tag9F1F_, sizeof(Tag9F1F_), pbDataBuf);
         } else {
             if (wLen >= 0x80) {
                 strcpy_s(pbDataBuf, sizeof(pbDataBuf), "81");
@@ -764,17 +1076,17 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
                 HexUtil_BytesToHex(&pbDataBuf[2], pbTemp, wLen);
             }
             if (memcmp(szTag, "0090", 4) == 0) {
-                strcpy_s(Tag90, sizeof(Tag90), "90");
-                strcat_s(Tag90, sizeof(Tag90), pbDataBuf);
+                strcpy_s(Tag90_, sizeof(Tag90_), "90");
+                strcat_s(Tag90_, sizeof(Tag90_), pbDataBuf);
             } else if (memcmp(szTag, "0092", 4) == 0) {
-                strcpy_s(Tag92, sizeof(Tag92), "92");
-                strcat_s(Tag92, sizeof(Tag92), pbDataBuf);
+                strcpy_s(Tag92_, sizeof(Tag92_), "92");
+                strcat_s(Tag92_, sizeof(Tag92_), pbDataBuf);
             } else if (memcmp(szTag, "9F46", 4) == 0) {
-                strcpy_s(DCTag9F46, sizeof(DCTag9F46), "9F46");
-                strcat_s(DCTag9F46, sizeof(DCTag9F46), pbDataBuf);
+                strcpy_s(DCTag9F46_, sizeof(DCTag9F46_), "9F46");
+                strcat_s(DCTag9F46_, sizeof(DCTag9F46_), pbDataBuf);
             } else if (memcmp(szTag, "9F48", 4) == 0) {
-                strcpy_s(Tag9F48, sizeof(Tag9F48), "9F48");
-                strcat_s(Tag9F48, sizeof(Tag9F48), pbDataBuf);
+                strcpy_s(Tag9F48_, sizeof(Tag9F48_), "9F48");
+                strcat_s(Tag9F48_, sizeof(Tag9F48_), pbDataBuf);
             }
         }
     }
@@ -782,9 +1094,8 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
     else if ((memcmp(szTag, "EF04", 4) == 0) || (memcmp(szTag, "EF06", 4) == 0) || (memcmp(szTag, "EF08", 4) == 0) ||
              (memcmp(szTag, "EF10", 4) == 0)) {
         memcpy(pbTemp, pbData + 5, 16);
-        if (iConnectType == 0) {
-            HexUtil_HexToBytes(pbKey, szTranKey, 32);
-            TriDesDecrypt(pbKey, pbTemp, 16, pbTemp1);
+        if (ConnectType_ == 0) {
+            TriDesDecrypt(TranKey_, pbTemp, 16, pbTemp1);
         } else {
             char data1[1024]{};
             char data2[1024]{};
@@ -797,26 +1108,30 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
 
             memset(pbTemp1, 0, sizeof(pbTemp1));
 
-            int32_t dwRet = m_hsm.iDecrypt_zek_Manu(data2, wLen * 2, (char *) data1, &m_nDataLenOut);
+            if (!Hsm_) {
+                sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d HSM interface is not initialized", __FUNCTION__, __LINE__);
+                return false;
+            }
+            int32_t dwRet = Hsm_->iDecrypt_zek_Manu(data2, wLen * 2, (char *) data1, &m_nDataLenOut);
             if (dwRet != 0) {
-                return 109;
+                return false;
             }
 
             HexUtil_HexToBytes(pbTemp1, data1, m_nDataLenOut * 2);
         }
 
         if (memcmp(szTag, "EF04", 4) == 0) {
-            HexUtil_BytesToHex(EMV_UDK, pbTemp1, 16);
-            ErrLog(EMV_UDK, nullptr, 0);
+            HexUtil_BytesToHex(EMV_UDK_, pbTemp1, 16);
+            ErrLog(EMV_UDK_, nullptr, 0);
         } else if (memcmp(szTag, "EF06", 4) == 0) {
-            HexUtil_BytesToHex(EMV_UDK_enc, pbTemp1, 16);
-            ErrLog(EMV_UDK_enc, nullptr, 0);
+            HexUtil_BytesToHex(EMV_UDK_enc_, pbTemp1, 16);
+            ErrLog(EMV_UDK_enc_, nullptr, 0);
         } else if (memcmp(szTag, "EF08", 4) == 0) {
-            HexUtil_BytesToHex(EMV_UDK_mac, pbTemp1, 16);
-            ErrLog(EMV_UDK_mac, nullptr, 0);
+            HexUtil_BytesToHex(EMV_UDK_mac_, pbTemp1, 16);
+            ErrLog(EMV_UDK_mac_, nullptr, 0);
         } else if (memcmp(szTag, "EF10", 4) == 0) {
-            HexUtil_BytesToHex(CARD_KEY, pbTemp1, 16);
-            ErrLog(CARD_KEY, nullptr, 0);
+            HexUtil_BytesToHex(CARD_KEY_, pbTemp1, 16);
+            ErrLog(CARD_KEY_, nullptr, 0);
         }
     } else {
         if (wLen >= 0x80) {
@@ -829,169 +1144,169 @@ int32_t CREADER::bApp01(uint8_t *pbData, uint16_t wLen) {
         }
 
         if (memcmp(szTag, "0002", 4) == 0)
-            strcpy_s(EMV_PIN_TryLimit, sizeof(EMV_PIN_TryLimit), pbDataBuf);
+            strcpy_s(EMV_PIN_TryLimit_, sizeof(EMV_PIN_TryLimit_), pbDataBuf);
         else if (memcmp(szTag, "5F20", 4) == 0) {
-            strcpy_s(Tag5F20, sizeof(Tag5F20), "5F20");
-            strcat_s(Tag5F20, sizeof(Tag5F20), pbDataBuf);
+            strcpy_s(Tag5F20_, sizeof(Tag5F20_), "5F20");
+            strcat_s(Tag5F20_, sizeof(Tag5F20_), pbDataBuf);
         } else if (memcmp(szTag, "EF24", 4) == 0) {
-            memcpy(EF19, pbDataBuf + 2, 6);
+            memcpy(EF19_, pbDataBuf + 2, 6);
         } else if (memcmp(szTag, "EF26", 4) == 0) {
-            memcpy(EF20, pbDataBuf + 2, 6);
+            memcpy(EF20_, pbDataBuf + 2, 6);
         } else if (memcmp(szTag, "EF28", 4) == 0) {
-            memcpy(EF21, pbDataBuf + 2, 6);
+            memcpy(EF21_, pbDataBuf + 2, 6);
         } else if (memcmp(szTag, "0090", 4) == 0) {
-            strcpy_s(Tag90, sizeof(Tag90), "90");
-            strcat_s(Tag90, sizeof(Tag90), pbDataBuf);
+            strcpy_s(Tag90_, sizeof(Tag90_), "90");
+            strcat_s(Tag90_, sizeof(Tag90_), pbDataBuf);
         } else if (memcmp(szTag, "9F32", 4) == 0) {
-            strcpy_s(Tag9F32, sizeof(Tag9F32), "9F32");
-            strcat_s(Tag9F32, sizeof(Tag9F32), pbDataBuf);
+            strcpy_s(Tag9F32_, sizeof(Tag9F32_), "9F32");
+            strcat_s(Tag9F32_, sizeof(Tag9F32_), pbDataBuf);
         } else if (memcmp(szTag, "0092", 4) == 0) {
-            strcpy_s(Tag92, sizeof(Tag92), "92");
-            strcat_s(Tag92, sizeof(Tag92), pbDataBuf);
+            strcpy_s(Tag92_, sizeof(Tag92_), "92");
+            strcat_s(Tag92_, sizeof(Tag92_), pbDataBuf);
         } else if (memcmp(szTag, "008F", 4) == 0) {
-            strcpy_s(Tag8F, sizeof(Tag8F), "8F");
-            strcat_s(Tag8F, sizeof(Tag8F), pbDataBuf);
+            strcpy_s(Tag8F_, sizeof(Tag8F_), "8F");
+            strcat_s(Tag8F_, sizeof(Tag8F_), pbDataBuf);
         } else if (memcmp(szTag, "9F46", 4) == 0) {
-            strcpy_s(DCTag9F46, sizeof(DCTag9F46), "9F46");
-            strcat_s(DCTag9F46, sizeof(DCTag9F46), pbDataBuf);
+            strcpy_s(DCTag9F46_, sizeof(DCTag9F46_), "9F46");
+            strcat_s(DCTag9F46_, sizeof(DCTag9F46_), pbDataBuf);
         } else if (memcmp(szTag, "9F47", 4) == 0) {
-            strcpy_s(Tag9F47, sizeof(Tag9F47), "9F47");
-            strcat_s(Tag9F47, sizeof(Tag9F47), pbDataBuf);
+            strcpy_s(Tag9F47_, sizeof(Tag9F47_), "9F47");
+            strcat_s(Tag9F47_, sizeof(Tag9F47_), pbDataBuf);
         }
         // 		else if (memcmp(szTag, "9F48", 4) == 0)
         // 		{
-        // 			strcpy_s(Tag9F48, sizeof(Tag9F48),"9F48");
-        // 			strcat_s(Tag9F48, sizeof(Tag9F48), pbDataBuf);
+        // 			strcpy_s(Tag9F48_, sizeof(Tag9F48_),"9F48");
+        // 			strcat_s(Tag9F48_, sizeof(Tag9F48_), pbDataBuf);
         // 		}
         else if (memcmp(szTag, "9F49", 4) == 0) {
-            strcpy_s(Tag9F49, sizeof(Tag9F49), "9F49");
-            strcat_s(Tag9F49, sizeof(Tag9F49), pbDataBuf);
+            strcpy_s(Tag9F49_, sizeof(Tag9F49_), "9F49");
+            strcat_s(Tag9F49_, sizeof(Tag9F49_), pbDataBuf);
         } else if (memcmp(szTag, "005A", 4) == 0) {
-            strcpy_s(Tag5A, sizeof(Tag5A), "5A");
-            strcat_s(Tag5A, sizeof(Tag5A), pbDataBuf);
+            strcpy_s(Tag5A_, sizeof(Tag5A_), "5A");
+            strcat_s(Tag5A_, sizeof(Tag5A_), pbDataBuf);
         } else if (memcmp(szTag, "5F34", 4) == 0) {
-            strcpy_s(Tag5F34, sizeof(Tag5F34), "5F34");
-            strcat_s(Tag5F34, sizeof(Tag5F34), pbDataBuf);
+            strcpy_s(Tag5F34_, sizeof(Tag5F34_), "5F34");
+            strcat_s(Tag5F34_, sizeof(Tag5F34_), pbDataBuf);
         } else if (memcmp(szTag, "9F08", 4) == 0) {
-            strcpy_s(Tag9F08, sizeof(Tag9F08), "9F08");
-            strcat_s(Tag9F08, sizeof(Tag9F08), pbDataBuf);
+            strcpy_s(Tag9F08_, sizeof(Tag9F08_), "9F08");
+            strcat_s(Tag9F08_, sizeof(Tag9F08_), pbDataBuf);
         } else if (memcmp(szTag, "008C", 4) == 0) {
-            strcpy_s(Tag8C, sizeof(Tag8C), "8C");
-            strcat_s(Tag8C, sizeof(Tag8C), pbDataBuf);
+            strcpy_s(Tag8C_, sizeof(Tag8C_), "8C");
+            strcat_s(Tag8C_, sizeof(Tag8C_), pbDataBuf);
         } else if (memcmp(szTag, "008D", 4) == 0) {
-            strcpy_s(Tag8D, sizeof(Tag8D), "8D");
-            strcat_s(Tag8D, sizeof(Tag8D), pbDataBuf);
+            strcpy_s(Tag8D_, sizeof(Tag8D_), "8D");
+            strcat_s(Tag8D_, sizeof(Tag8D_), pbDataBuf);
         } else if (memcmp(szTag, "5F30", 4) == 0) {
-            strcpy_s(Tag5F30, sizeof(Tag5F30), "5F30");
-            strcat_s(Tag5F30, sizeof(Tag5F30), pbDataBuf);
+            strcpy_s(Tag5F30_, sizeof(Tag5F30_), "5F30");
+            strcat_s(Tag5F30_, sizeof(Tag5F30_), pbDataBuf);
         } else if (memcmp(szTag, "9F42", 4) == 0) {
-            strcpy_s(Tag9F42, sizeof(Tag9F42), "9F42");
-            strcat_s(Tag9F42, sizeof(Tag9F42), pbDataBuf);
+            strcpy_s(Tag9F42_, sizeof(Tag9F42_), "9F42");
+            strcat_s(Tag9F42_, sizeof(Tag9F42_), pbDataBuf);
         } else if (memcmp(szTag, "9F4A", 4) == 0) {
-            strcpy_s(Tag9F4A, sizeof(Tag9F4A), "9F4A");
-            strcat_s(Tag9F4A, sizeof(Tag9F4A), pbDataBuf);
+            strcpy_s(Tag9F4A_, sizeof(Tag9F4A_), "9F4A");
+            strcat_s(Tag9F4A_, sizeof(Tag9F4A_), pbDataBuf);
         } else if (memcmp(szTag, "5F25", 4) == 0) {
-            strcpy_s(Tag5F25, sizeof(Tag5F25), "5F25");
-            strcat_s(Tag5F25, sizeof(Tag5F25), pbDataBuf);
+            strcpy_s(Tag5F25_, sizeof(Tag5F25_), "5F25");
+            strcat_s(Tag5F25_, sizeof(Tag5F25_), pbDataBuf);
         } else if (memcmp(szTag, "008E", 4) == 0) {
-            strcpy_s(Tag8E, sizeof(Tag8E), "8E");
-            strcat_s(Tag8E, sizeof(Tag8E), pbDataBuf);
+            strcpy_s(Tag8E_, sizeof(Tag8E_), "8E");
+            strcat_s(Tag8E_, sizeof(Tag8E_), pbDataBuf);
         } else if (memcmp(szTag, "9F4F", 4) == 0) {
-            strcpy_s(Tag9F4F, sizeof(Tag9F4F), "9F4F");
-            strcat_s(Tag9F4F, sizeof(Tag9F4F), pbDataBuf);
+            strcpy_s(Tag9F4F_, sizeof(Tag9F4F_), "9F4F");
+            strcat_s(Tag9F4F_, sizeof(Tag9F4F_), pbDataBuf);
         } else if (memcmp(szTag, "9F51", 4) == 0) {
-            strcpy_s(Tag9F51, sizeof(Tag9F51), "9F51");
-            strcat_s(Tag9F51, sizeof(Tag9F51), pbDataBuf);
+            strcpy_s(Tag9F51_, sizeof(Tag9F51_), "9F51");
+            strcat_s(Tag9F51_, sizeof(Tag9F51_), pbDataBuf);
         } else if (memcmp(szTag, "9F52", 4) == 0) {
-            strcpy_s(Tag9F52, sizeof(Tag9F52), "9F52");
-            strcat_s(Tag9F52, sizeof(Tag9F52), pbDataBuf);
+            strcpy_s(Tag9F52_, sizeof(Tag9F52_), "9F52");
+            strcat_s(Tag9F52_, sizeof(Tag9F52_), pbDataBuf);
         } else if (memcmp(szTag, "9F53", 4) == 0) {
-            strcpy_s(Tag9F53, sizeof(Tag9F53), "9F53");
-            strcat_s(Tag9F53, sizeof(Tag9F53), pbDataBuf);
+            strcpy_s(Tag9F53_, sizeof(Tag9F53_), "9F53");
+            strcat_s(Tag9F53_, sizeof(Tag9F53_), pbDataBuf);
         } else if (memcmp(szTag, "9F54", 4) == 0) {
-            strcpy_s(Tag9F54, sizeof(Tag9F54), "9F54");
-            strcat_s(Tag9F54, sizeof(Tag9F54), pbDataBuf);
+            strcpy_s(Tag9F54_, sizeof(Tag9F54_), "9F54");
+            strcat_s(Tag9F54_, sizeof(Tag9F54_), pbDataBuf);
         } else if (memcmp(szTag, "9F56", 4) == 0) {
-            strcpy_s(Tag9F56, sizeof(Tag9F56), "9F56");
-            strcat_s(Tag9F56, sizeof(Tag9F56), pbDataBuf);
+            strcpy_s(Tag9F56_, sizeof(Tag9F56_), "9F56");
+            strcat_s(Tag9F56_, sizeof(Tag9F56_), pbDataBuf);
         } else if (memcmp(szTag, "9F57", 4) == 0) {
-            strcpy_s(Tag9F57, sizeof(Tag9F57), "9F57");
-            strcat_s(Tag9F57, sizeof(Tag9F57), pbDataBuf);
+            strcpy_s(Tag9F57_, sizeof(Tag9F57_), "9F57");
+            strcat_s(Tag9F57_, sizeof(Tag9F57_), pbDataBuf);
         } else if (memcmp(szTag, "9F58", 4) == 0) {
-            strcpy_s(Tag9F58, sizeof(Tag9F58), "9F58");
-            strcat_s(Tag9F58, sizeof(Tag9F58), pbDataBuf);
+            strcpy_s(Tag9F58_, sizeof(Tag9F58_), "9F58");
+            strcat_s(Tag9F58_, sizeof(Tag9F58_), pbDataBuf);
         } else if (memcmp(szTag, "9F59", 4) == 0) {
-            strcpy_s(Tag9F59, sizeof(Tag9F59), "9F59");
-            strcat_s(Tag9F59, sizeof(Tag9F59), pbDataBuf);
+            strcpy_s(Tag9F59_, sizeof(Tag9F59_), "9F59");
+            strcat_s(Tag9F59_, sizeof(Tag9F59_), pbDataBuf);
         } else if (memcmp(szTag, "9F72", 4) == 0) {
-            strcpy_s(Tag9F72, sizeof(Tag9F72), "9F72");
-            strcat_s(Tag9F72, sizeof(Tag9F72), pbDataBuf);
+            strcpy_s(Tag9F72_, sizeof(Tag9F72_), "9F72");
+            strcat_s(Tag9F72_, sizeof(Tag9F72_), pbDataBuf);
         } else if (memcmp(szTag, "0087", 4) == 0) {
-            strcpy_s(Tag87, sizeof(Tag87), "87");
-            strcat_s(Tag87, sizeof(Tag87), pbDataBuf);
+            strcpy_s(Tag87_, sizeof(Tag87_), "87");
+            strcat_s(Tag87_, sizeof(Tag87_), pbDataBuf);
         } else if (memcmp(szTag, "9F5C", 4) == 0) {
-            strcpy_s(Tag9F5C, sizeof(Tag9F5C), "9F5C");
-            strcat_s(Tag9F5C, sizeof(Tag9F5C), pbDataBuf);
+            strcpy_s(Tag9F5C_, sizeof(Tag9F5C_), "9F5C");
+            strcat_s(Tag9F5C_, sizeof(Tag9F5C_), pbDataBuf);
         } else if (memcmp(szTag, "9F63", 4) == 0) {
-            strcpy_s(Tag9F63, sizeof(Tag9F63), "9F63");
-            strcat_s(Tag9F63, sizeof(Tag9F63), pbDataBuf);
+            strcpy_s(Tag9F63_, sizeof(Tag9F63_), "9F63");
+            strcat_s(Tag9F63_, sizeof(Tag9F63_), pbDataBuf);
         } else if (memcmp(szTag, "5F2D", 4) == 0) {
-            strcpy_s(Tag5F2D, sizeof(Tag5F2D), "5F2D");
-            strcat_s(Tag5F2D, sizeof(Tag5F2D), pbDataBuf);
+            strcpy_s(Tag5F2D_, sizeof(Tag5F2D_), "5F2D");
+            strcat_s(Tag5F2D_, sizeof(Tag5F2D_), pbDataBuf);
         } else if (memcmp(szTag, "9F4D", 4) == 0) {
-            strcpy_s(Tag9F4D, sizeof(Tag9F4D), "9F4D");
-            strcat_s(Tag9F4D, sizeof(Tag9F4D), pbDataBuf);
+            strcpy_s(Tag9F4D_, sizeof(Tag9F4D_), "9F4D");
+            strcat_s(Tag9F4D_, sizeof(Tag9F4D_), pbDataBuf);
         } else if (memcmp(szTag, "0094", 4) == 0) {
-            strcpy_s(DCTag94, sizeof(DCTag94), "94");
-            strcat_s(DCTag94, sizeof(DCTag94), pbDataBuf);
+            strcpy_s(DCTag94_, sizeof(DCTag94_), "94");
+            strcat_s(DCTag94_, sizeof(DCTag94_), pbDataBuf);
         } else if (memcmp(szTag, "0082", 4) == 0) {
-            strcpy_s(Tag82, sizeof(Tag82), "82");
-            strcat_s(Tag82, sizeof(Tag82), pbDataBuf);
+            strcpy_s(Tag82_, sizeof(Tag82_), "82");
+            strcat_s(Tag82_, sizeof(Tag82_), pbDataBuf);
         } else if (memcmp(szTag, "9F10", 4) == 0) {
-            strcpy_s(Tag9F10, sizeof(Tag9F10), "9F10");
-            strcat_s(Tag9F10, sizeof(Tag9F10), pbDataBuf);
+            strcpy_s(Tag9F10_, sizeof(Tag9F10_), "9F10");
+            strcat_s(Tag9F10_, sizeof(Tag9F10_), pbDataBuf);
         } else if (memcmp(szTag, "0050", 4) == 0) {
-            strcpy_s(Tag50, sizeof(Tag50), "50");
-            strcat_s(Tag50, sizeof(Tag50), pbDataBuf);
+            strcpy_s(Tag50_, sizeof(Tag50_), "50");
+            strcat_s(Tag50_, sizeof(Tag50_), pbDataBuf);
         } else if (memcmp(szTag, "5F24", 4) == 0) {
-            strcpy_s(Tag5F24, sizeof(Tag5F24), "5F24");
-            strcat_s(Tag5F24, sizeof(Tag5F24), pbDataBuf);
+            strcpy_s(Tag5F24_, sizeof(Tag5F24_), "5F24");
+            strcat_s(Tag5F24_, sizeof(Tag5F24_), pbDataBuf);
         } else if (memcmp(szTag, "0088", 4) == 0) {
-            strcpy_s(Tag88, sizeof(Tag88), "88");
-            strcat_s(Tag88, sizeof(Tag88), pbDataBuf);
+            strcpy_s(Tag88_, sizeof(Tag88_), "88");
+            strcat_s(Tag88_, sizeof(Tag88_), pbDataBuf);
         } else if (memcmp(szTag, "004F", 4) == 0) {
-            strcpy_s(Tag4F, sizeof(Tag4F), "4F");
-            strcat_s(Tag4F, sizeof(Tag4F), pbDataBuf);
+            strcpy_s(Tag4F_, sizeof(Tag4F_), "4F");
+            strcat_s(Tag4F_, sizeof(Tag4F_), pbDataBuf);
         } else if (memcmp(szTag, "9F07", 4) == 0) {
-            strcpy_s(Tag9F07, sizeof(Tag9F07), "9F07");
-            strcat_s(Tag9F07, sizeof(Tag9F07), pbDataBuf);
+            strcpy_s(Tag9F07_, sizeof(Tag9F07_), "9F07");
+            strcat_s(Tag9F07_, sizeof(Tag9F07_), pbDataBuf);
         } else if (memcmp(szTag, "9F0D", 4) == 0) {
-            strcpy_s(Tag9F0D, sizeof(Tag9F0D), "9F0D");
-            strcat_s(Tag9F0D, sizeof(Tag9F0D), pbDataBuf);
+            strcpy_s(Tag9F0D_, sizeof(Tag9F0D_), "9F0D");
+            strcat_s(Tag9F0D_, sizeof(Tag9F0D_), pbDataBuf);
         } else if (memcmp(szTag, "9F0E", 4) == 0) {
-            strcpy_s(Tag9F0E, sizeof(Tag9F0E), "9F0E");
-            strcat_s(Tag9F0E, sizeof(Tag9F0E), pbDataBuf);
+            strcpy_s(Tag9F0E_, sizeof(Tag9F0E_), "9F0E");
+            strcat_s(Tag9F0E_, sizeof(Tag9F0E_), pbDataBuf);
         } else if (memcmp(szTag, "9F0F", 4) == 0) {
-            strcpy_s(Tag9F0F, sizeof(Tag9F0F), "9F0F");
-            strcat_s(Tag9F0F, sizeof(Tag9F0F), pbDataBuf);
+            strcpy_s(Tag9F0F_, sizeof(Tag9F0F_), "9F0F");
+            strcat_s(Tag9F0F_, sizeof(Tag9F0F_), pbDataBuf);
         } else if (memcmp(szTag, "5F28", 4) == 0) {
-            strcpy_s(Tag5F28, sizeof(Tag5F28), "5F28");
-            strcat_s(Tag5F28, sizeof(Tag5F28), pbDataBuf);
+            strcpy_s(Tag5F28_, sizeof(Tag5F28_), "5F28");
+            strcat_s(Tag5F28_, sizeof(Tag5F28_), pbDataBuf);
         } else if (memcmp(szTag, "9F14", 4) == 0) {
-            strcpy_s(Tag9F14, sizeof(Tag9F14), "9F14");
-            strcat_s(Tag9F14, sizeof(Tag9F14), pbDataBuf);
+            strcpy_s(Tag9F14_, sizeof(Tag9F14_), "9F14");
+            strcat_s(Tag9F14_, sizeof(Tag9F14_), pbDataBuf);
         } else if (memcmp(szTag, "9F23", 4) == 0) {
-            strcpy_s(Tag9F23, sizeof(Tag9F23), "9F23");
-            strcat_s(Tag9F23, sizeof(Tag9F23), pbDataBuf);
+            strcpy_s(Tag9F23_, sizeof(Tag9F23_), "9F23");
+            strcat_s(Tag9F23_, sizeof(Tag9F23_), pbDataBuf);
         } else if (memcmp(szTag, "9F75", 4) == 0) {
-            strcpy_s(Tag9F75, sizeof(Tag9F75), "9F75");
-            strcat_s(Tag9F75, sizeof(Tag9F75), pbDataBuf);
+            strcpy_s(Tag9F75_, sizeof(Tag9F75_), "9F75");
+            strcat_s(Tag9F75_, sizeof(Tag9F75_), pbDataBuf);
         } else if (memcmp(szTag, "9F13", 4) == 0) {
-            strcpy_s(Tag9F13, sizeof(Tag9F13), "9F13");
-            strcat_s(Tag9F13, sizeof(Tag9F13), pbDataBuf);
+            strcpy_s(Tag9F13_, sizeof(Tag9F13_), "9F13");
+            strcat_s(Tag9F13_, sizeof(Tag9F13_), pbDataBuf);
         } else if (memcmp(szTag, "9F36", 4) == 0) {
-            strcpy_s(Tag9F36, sizeof(Tag9F36), "9F36");
-            strcat_s(Tag9F36, sizeof(Tag9F36), pbDataBuf);
+            strcpy_s(Tag9F36_, sizeof(Tag9F36_), "9F36");
+            strcat_s(Tag9F36_, sizeof(Tag9F36_), pbDataBuf);
         }
     }
     if (memcmp(szTag, "EF", 2) != 0 && memcmp(szTag, "0057", 4) != 0)
@@ -1028,8 +1343,8 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
         }
 
         if (memcmp(szTag, "9F46", 4) == 0) {
-            strcpy_s(ECTag9F46, sizeof(ECTag9F46), "9F46");
-            strcat_s(ECTag9F46, sizeof(ECTag9F46), pbDataBuf);
+            strcpy_s(ECTag9F46_, sizeof(ECTag9F46_), "9F46");
+            strcat_s(ECTag9F46_, sizeof(ECTag9F46_), pbDataBuf);
         }
     } else if ((memcmp(szTag, "9F74", 4) == 0)) {
         memcpy(pbDataBuf, pbData + 5, wLen);
@@ -1047,8 +1362,8 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
         }
 
         if (memcmp(szTag, "9F74", 4) == 0) {
-            strcpy_s(Tag9F74, sizeof(Tag9F74), "9F74");
-            strcat_s(Tag9F74, sizeof(Tag9F74), pbDataBuf);
+            strcpy_s(Tag9F74_, sizeof(Tag9F74_), "9F74");
+            strcat_s(Tag9F74_, sizeof(Tag9F74_), pbDataBuf);
         }
     } else {
         if (wLen >= 0x80) {
@@ -1060,47 +1375,47 @@ bool CREADER::bApp02(uint8_t *pbData, uint16_t wLen) {
             HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
         }
         if (memcmp(szTag, "9F38", 4) == 0) {
-            strcpy_s(ECTag9F38, sizeof(ECTag9F38), "9F38");
-            strcat_s(ECTag9F38, sizeof(ECTag9F38), pbDataBuf);
+            strcpy_s(ECTag9F38_, sizeof(ECTag9F38_), "9F38");
+            strcat_s(ECTag9F38_, sizeof(ECTag9F38_), pbDataBuf);
         }
         // 		if (memcmp(szTag, "9F38", 4) == 0)
         // 		{
-        // 			strcpy_s(qTag9F38, sizeof(qTag9F38),"9F38");
-        // 			strcat_s(qTag9F38, sizeof(qTag9F38), pbDataBuf);
+        // 			strcpy_s(qTag9F38_, sizeof(qTag9F38_),"9F38");
+        // 			strcat_s(qTag9F38_, sizeof(qTag9F38_), pbDataBuf);
         // 		}
         else if (memcmp(szTag, "008E", 4) == 0) {
-            strcpy_s(qTag8E, sizeof(qTag8E), "8E");
-            strcat_s(qTag8E, sizeof(qTag8E), pbDataBuf);
+            strcpy_s(qTag8E_, sizeof(qTag8E_), "8E");
+            strcat_s(qTag8E_, sizeof(qTag8E_), pbDataBuf);
         } else if (memcmp(szTag, "9F0E", 4) == 0) {
-            strcpy_s(qTag9F0E, sizeof(qTag9F0E), "9F0E");
-            strcat_s(qTag9F0E, sizeof(qTag9F0E), pbDataBuf);
+            strcpy_s(qTag9F0E_, sizeof(qTag9F0E_), "9F0E");
+            strcat_s(qTag9F0E_, sizeof(qTag9F0E_), pbDataBuf);
         } else if (memcmp(szTag, "9F0F", 4) == 0) {
-            strcpy_s(qTag9F0F, sizeof(qTag9F0F), "9F0F");
-            strcat_s(qTag9F0F, sizeof(qTag9F0F), pbDataBuf);
+            strcpy_s(qTag9F0F_, sizeof(qTag9F0F_), "9F0F");
+            strcat_s(qTag9F0F_, sizeof(qTag9F0F_), pbDataBuf);
         } else if (memcmp(szTag, "9F0D", 4) == 0) {
-            strcpy_s(qTag9F0D, sizeof(qTag9F0D), "9F0D");
-            strcat_s(qTag9F0D, sizeof(qTag9F0D), pbDataBuf);
+            strcpy_s(qTag9F0D_, sizeof(qTag9F0D_), "9F0D");
+            strcat_s(qTag9F0D_, sizeof(qTag9F0D_), pbDataBuf);
         } else if (memcmp(szTag, "9F79", 4) == 0) {
-            strcpy_s(Tag9F79, sizeof(Tag9F79), "9F79");
-            strcat_s(Tag9F79, sizeof(Tag9F79), pbDataBuf);
+            strcpy_s(Tag9F79_, sizeof(Tag9F79_), "9F79");
+            strcat_s(Tag9F79_, sizeof(Tag9F79_), pbDataBuf);
         } else if (memcmp(szTag, "9F77", 4) == 0) {
-            strcpy_s(Tag9F77, sizeof(Tag9F77), "9F77");
-            strcat_s(Tag9F77, sizeof(Tag9F77), pbDataBuf);
+            strcpy_s(Tag9F77_, sizeof(Tag9F77_), "9F77");
+            strcat_s(Tag9F77_, sizeof(Tag9F77_), pbDataBuf);
         } else if (memcmp(szTag, "9F78", 4) == 0) {
-            strcpy_s(Tag9F78, sizeof(Tag9F78), "9F78");
-            strcat_s(Tag9F78, sizeof(Tag9F78), pbDataBuf);
+            strcpy_s(Tag9F78_, sizeof(Tag9F78_), "9F78");
+            strcat_s(Tag9F78_, sizeof(Tag9F78_), pbDataBuf);
         } else if (memcmp(szTag, "9F6D", 4) == 0) {
-            strcpy_s(Tag9F6D, sizeof(Tag9F6D), "9F6D");
-            strcat_s(Tag9F6D, sizeof(Tag9F6D), pbDataBuf);
+            strcpy_s(Tag9F6D_, sizeof(Tag9F6D_), "9F6D");
+            strcat_s(Tag9F6D_, sizeof(Tag9F6D_), pbDataBuf);
         } else if (memcmp(szTag, "0082", 4) == 0) {
-            strcpy_s(ECTag82, sizeof(ECTag82), "82");
-            strcat_s(ECTag82, sizeof(ECTag82), pbDataBuf);
+            strcpy_s(ECTag82_, sizeof(ECTag82_), "82");
+            strcat_s(ECTag82_, sizeof(ECTag82_), pbDataBuf);
         } else if (memcmp(szTag, "DF4F", 4) == 0) {
-            strcpy_s(TagDF4F, sizeof(TagDF4F), "DF4F");
-            strcat_s(TagDF4F, sizeof(TagDF4F), pbDataBuf);
+            strcpy_s(TagDF4F_, sizeof(TagDF4F_), "DF4F");
+            strcat_s(TagDF4F_, sizeof(TagDF4F_), pbDataBuf);
         } else if (memcmp(szTag, "DF4D", 4) == 0) {
-            strcpy_s(TagDF4D, sizeof(TagDF4D), "DF4D");
-            strcat_s(TagDF4D, sizeof(TagDF4D), pbDataBuf);
+            strcpy_s(TagDF4D_, sizeof(TagDF4D_), "DF4D");
+            strcat_s(TagDF4D_, sizeof(TagDF4D_), pbDataBuf);
         }
     }
     if (memcmp(szTag, "EF", 2) != 0)
@@ -1129,41 +1444,41 @@ bool CREADER::bApp03(uint8_t *pbData, uint16_t wLen) {
     }
 
     if (memcmp(szTag, "9F38", 4) == 0) {
-        strcpy_s(qTag9F38, sizeof(qTag9F38), "9F38");
-        strcat_s(qTag9F38, sizeof(qTag9F38), pbDataBuf);
+        strcpy_s(qTag9F38_, sizeof(qTag9F38_), "9F38");
+        strcat_s(qTag9F38_, sizeof(qTag9F38_), pbDataBuf);
     } else if (memcmp(szTag, "9F68", 4) == 0) {
-        strcpy_s(Tag9F68, sizeof(Tag9F68), "9F68");
-        strcat_s(Tag9F68, sizeof(Tag9F68), pbDataBuf);
+        strcpy_s(Tag9F68_, sizeof(Tag9F68_), "9F68");
+        strcat_s(Tag9F68_, sizeof(Tag9F68_), pbDataBuf);
     } else if (memcmp(szTag, "9F6C", 4) == 0) {
-        strcpy_s(Tag9F6C, sizeof(Tag9F6C), "9F6C");
-        strcat_s(Tag9F6C, sizeof(Tag9F6C), pbDataBuf);
+        strcpy_s(Tag9F6C_, sizeof(Tag9F6C_), "9F6C");
+        strcat_s(Tag9F6C_, sizeof(Tag9F6C_), pbDataBuf);
     } else if (memcmp(szTag, "9F10", 4) == 0) {
-        strcpy_s(QTag9F10, sizeof(QTag9F10), "9F10");
-        strcat_s(QTag9F10, sizeof(QTag9F10), pbDataBuf);
+        strcpy_s(QTag9F10_, sizeof(QTag9F10_), "9F10");
+        strcat_s(QTag9F10_, sizeof(QTag9F10_), pbDataBuf);
     } else if (memcmp(szTag, "9F6B", 4) == 0) {
-        strcpy_s(Tag9F6B, sizeof(Tag9F6B), "9F6B");
-        strcat_s(Tag9F6B, sizeof(Tag9F6B), pbDataBuf);
+        strcpy_s(Tag9F6B_, sizeof(Tag9F6B_), "9F6B");
+        strcat_s(Tag9F6B_, sizeof(Tag9F6B_), pbDataBuf);
     } else if (memcmp(szTag, "9F5D", 4) == 0) {
-        strcpy_s(Tag9F5D, sizeof(Tag9F5D), "9F5D");
-        strcat_s(Tag9F5D, sizeof(Tag9F5D), pbDataBuf);
+        strcpy_s(Tag9F5D_, sizeof(Tag9F5D_), "9F5D");
+        strcat_s(Tag9F5D_, sizeof(Tag9F5D_), pbDataBuf);
     } else if (memcmp(szTag, "9F63", 4) == 0) {
-        strcpy_s(Tag9F63, sizeof(Tag9F63), "9F63");
-        strcat_s(Tag9F63, sizeof(Tag9F63), pbDataBuf);
+        strcpy_s(Tag9F63_, sizeof(Tag9F63_), "9F63");
+        strcat_s(Tag9F63_, sizeof(Tag9F63_), pbDataBuf);
     } else if (memcmp(szTag, "9F46", 4) == 0) {
-        strcpy_s(QTag9F46, sizeof(QTag9F46), "9F46");
-        strcat_s(QTag9F46, sizeof(QTag9F46), pbDataBuf);
+        strcpy_s(QTag9F46_, sizeof(QTag9F46_), "9F46");
+        strcat_s(QTag9F46_, sizeof(QTag9F46_), pbDataBuf);
     } else if (memcmp(szTag, "9F69", 4) == 0) {
-        strcpy_s(Tag9F69, sizeof(Tag9F69), "9F69");
-        strcat_s(Tag9F69, sizeof(Tag9F69), pbDataBuf);
+        strcpy_s(Tag9F69_, sizeof(Tag9F69_), "9F69");
+        strcat_s(Tag9F69_, sizeof(Tag9F69_), pbDataBuf);
     } else if (memcmp(szTag, "9F47", 4) == 0) {
-        strcpy_s(Tag9F47, sizeof(Tag9F47), "9F47");
-        strcat_s(Tag9F47, sizeof(Tag9F47), pbDataBuf);
+        strcpy_s(Tag9F47_, sizeof(Tag9F47_), "9F47");
+        strcat_s(Tag9F47_, sizeof(Tag9F47_), pbDataBuf);
     } else if (memcmp(szTag, "9F48", 4) == 0) {
-        strcpy_s(Tag9F48, sizeof(Tag9F48), "9F48");
-        strcat_s(Tag9F48, sizeof(Tag9F48), pbDataBuf);
+        strcpy_s(Tag9F48_, sizeof(Tag9F48_), "9F48");
+        strcat_s(Tag9F48_, sizeof(Tag9F48_), pbDataBuf);
     } else if (memcmp(szTag, "0082", 4) == 0) {
-        strcpy_s(QTag82, sizeof(QTag82), "82");
-        strcat_s(QTag82, sizeof(QTag82), pbDataBuf);
+        strcpy_s(QTag82_, sizeof(QTag82_), "82");
+        strcat_s(QTag82_, sizeof(QTag82_), pbDataBuf);
     }
     if (memcmp(szTag, "EF", 2) != 0)
         ErrLog(pbDataBuf, nullptr, 3);
@@ -1175,7 +1490,6 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
     char szTag[10]{};
     char pbDataBuf[2048]{}, pbReDataBuf[2048]{};
     uint8_t pbTemp[1024]{}, pbTemp1[1024]{};
-    uint8_t pbKey[20]{};
     uint8_t pbInitZero[10]{};
     char szWrite[200]{};
 
@@ -1199,11 +1513,11 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
         }
 
         if (memcmp(szTag, "0090", 4) == 0) {
-            strcpy_s(TagS90, sizeof(TagS90), "90");
-            strcat_s(TagS90, sizeof(TagS90), pbDataBuf);
+            strcpy_s(TagS90_, sizeof(TagS90_), "90");
+            strcat_s(TagS90_, sizeof(TagS90_), pbDataBuf);
         } else if (memcmp(szTag, "9F46", 4) == 0) {
-            strcpy_s(DCTagS9F46, sizeof(DCTagS9F46), "9F46");
-            strcat_s(DCTagS9F46, sizeof(DCTagS9F46), pbDataBuf);
+            strcpy_s(DCTagS9F46_, sizeof(DCTagS9F46_), "9F46");
+            strcat_s(DCTagS9F46_, sizeof(DCTagS9F46_), pbDataBuf);
         }
     }
     // decipher
@@ -1214,19 +1528,21 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
         else
             memcpy(pbTemp, pbData + 5, 16);
 
-        if (iConnectType == 0) {
-            HexUtil_HexToBytes(pbKey, szTranGMKey, 32);
-
+        if (ConnectType_ == 0) {
             if (memcmp(szTag, "EF02", 4) == 0) {
-                SM4_MKBlockCrypt(pbTemp1, 1, pbTemp, pbKey); // 国密算法
-                SM4_MKBlockCrypt(pbTemp1 + 16, 1, pbTemp + 16, pbKey);
+                SM4_MKBlockCrypt(pbTemp1, 1, pbTemp, TranGMKey_); // 国密算法
+                SM4_MKBlockCrypt(pbTemp1 + 16, 1, pbTemp + 16, TranGMKey_);
             } else {
-                SM4_MKBlockCrypt(pbTemp1, 1, pbTemp, pbKey);
+                SM4_MKBlockCrypt(pbTemp1, 1, pbTemp, TranGMKey_);
             }
         } else {
             nDataLenOut = 0;
             HexUtil_BytesToHex(pbDataBuf, pbTemp, wLen);
-            dwRet = m_hsm.iGMDecrypt_zek_Manu((char *) pbTemp, wLen, pbReDataBuf, &nDataLenOut);
+            if (!Hsm_) {
+                sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d HSM interface is not initialized", __FUNCTION__, __LINE__);
+                return false;
+            }
+            dwRet = Hsm_->iGMDecrypt_zek_Manu((char *) pbTemp, wLen, pbReDataBuf, &nDataLenOut);
 
             if (dwRet != 0)
                 return 0;
@@ -1234,17 +1550,17 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
         }
 
         if (memcmp(szTag, "EF04", 4) == 0) {
-            HexUtil_BytesToHex(SEF04, pbTemp1, 16);
-            ErrLog(SEF04, nullptr, 0);
+            HexUtil_BytesToHex(SEF04_, pbTemp1, 16);
+            ErrLog(SEF04_, nullptr, 0);
         } else if (memcmp(szTag, "EF06", 4) == 0) {
-            HexUtil_BytesToHex(SEF06, pbTemp1, 16);
-            ErrLog(SEF06, nullptr, 0);
+            HexUtil_BytesToHex(SEF06_, pbTemp1, 16);
+            ErrLog(SEF06_, nullptr, 0);
         } else if (memcmp(szTag, "EF08", 4) == 0) {
-            HexUtil_BytesToHex(SEF08, pbTemp1, 16);
-            ErrLog(SEF08, nullptr, 0);
+            HexUtil_BytesToHex(SEF08_, pbTemp1, 16);
+            ErrLog(SEF08_, nullptr, 0);
         } else if (memcmp(szTag, "EF02", 4) == 0) {
-            HexUtil_BytesToHex(SEF02, pbTemp1, 32);
-            ErrLog(SEF02, nullptr, 0);
+            HexUtil_BytesToHex(SEF02_, pbTemp1, 32);
+            ErrLog(SEF02_, nullptr, 0);
         }
     } else {
         if (wLen >= 0x80) {
@@ -1256,23 +1572,23 @@ bool CREADER::bApp04(uint8_t *pbData, uint16_t wLen) {
             HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
         }
         if (memcmp(szTag, "9F10", 4) == 0) {
-            strcpy_s(TagS9F10, sizeof(TagS9F10), "9F10");
-            strcat_s(TagS9F10, sizeof(TagS9F10), pbDataBuf);
+            strcpy_s(TagS9F10_, sizeof(TagS9F10_), "9F10");
+            strcat_s(TagS9F10_, sizeof(TagS9F10_), pbDataBuf);
         } else if (memcmp(szTag, "008F", 4) == 0) {
-            strcpy_s(TagS8F, sizeof(TagS8F), "8F");
-            strcat_s(TagS8F, sizeof(TagS8F), pbDataBuf);
+            strcpy_s(TagS8F_, sizeof(TagS8F_), "8F");
+            strcat_s(TagS8F_, sizeof(TagS8F_), pbDataBuf);
         } else if (memcmp(szTag, "0090", 4) == 0) {
-            strcpy_s(TagS90, sizeof(TagS90), "90");
-            strcat_s(TagS90, sizeof(TagS90), pbDataBuf);
+            strcpy_s(TagS90_, sizeof(TagS90_), "90");
+            strcat_s(TagS90_, sizeof(TagS90_), pbDataBuf);
         } else if (memcmp(szTag, "9F46", 4) == 0) {
-            strcpy_s(DCTagS9F46, sizeof(DCTagS9F46), "9F46");
-            strcat_s(DCTagS9F46, sizeof(DCTagS9F46), pbDataBuf);
+            strcpy_s(DCTagS9F46_, sizeof(DCTagS9F46_), "9F46");
+            strcat_s(DCTagS9F46_, sizeof(DCTagS9F46_), pbDataBuf);
         } else if (memcmp(szTag, "EF24", 4) == 0) {
-            memcpy(SEF19, pbDataBuf + 2, 6);
+            memcpy(SEF19_, pbDataBuf + 2, 6);
         } else if (memcmp(szTag, "EF26", 4) == 0) {
-            memcpy(SEF20, pbDataBuf + 2, 6);
+            memcpy(SEF20_, pbDataBuf + 2, 6);
         } else if (memcmp(szTag, "EF28", 4) == 0) {
-            memcpy(SEF21, pbDataBuf + 2, 6);
+            memcpy(SEF21_, pbDataBuf + 2, 6);
         }
     }
     if (memcmp(szTag, "EF", 2) != 0)
@@ -1308,8 +1624,8 @@ bool CREADER::bApp05(uint8_t *pbData, uint16_t wLen) {
         }
 
         if (memcmp(szTag, "9F46", 4) == 0) {
-            strcpy_s(ECTagS9F46, sizeof(ECTagS9F46), "9F46");
-            strcat_s(ECTagS9F46, sizeof(ECTagS9F46), pbDataBuf);
+            strcpy_s(ECTagS9F46_, sizeof(ECTagS9F46_), "9F46");
+            strcat_s(ECTagS9F46_, sizeof(ECTagS9F46_), pbDataBuf);
         }
     }
 
@@ -1338,11 +1654,11 @@ bool CREADER::bApp06(uint8_t *pbData, uint16_t wLen) {
         HexUtil_BytesToHex(pbDataBuf + 2, pbData + 5, wLen);
     }
     if (memcmp(szTag, "9F10", 4) == 0) {
-        strcpy_s(QTagS9F10, sizeof(QTagS9F10), "9F10");
-        strcat_s(QTagS9F10, sizeof(QTagS9F10), pbDataBuf);
+        strcpy_s(QTagS9F10_, sizeof(QTagS9F10_), "9F10");
+        strcat_s(QTagS9F10_, sizeof(QTagS9F10_), pbDataBuf);
     } else if (memcmp(szTag, "9F46", 4) == 0) {
-        strcpy_s(QTagS9F46, sizeof(QTagS9F46), "9F46");
-        strcat_s(QTagS9F46, sizeof(QTagS9F46), pbDataBuf);
+        strcpy_s(QTagS9F46_, sizeof(QTagS9F46_), "9F46");
+        strcat_s(QTagS9F46_, sizeof(QTagS9F46_), pbDataBuf);
     }
 
     if (memcmp(szTag, "EF", 2) != 0)
@@ -1350,12 +1666,11 @@ bool CREADER::bApp06(uint8_t *pbData, uint16_t wLen) {
     return true;
 }
 
-int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
+bool CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
     char szTag[10]{};
     char pbDataBuf[1024]{};
     uint8_t pbTemp[2048]{};
     uint8_t pbTemp1[2048]{};
-    uint8_t pbKey[512]{};
     ErrLog("bApp07", nullptr, 2);
     HexUtil_BytesToHex(szTag, pbData + 1, 2);
 
@@ -1378,21 +1693,20 @@ int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
     }
 
     if (memcmp(szTag, "DF61", 4) == 0) {
-        strcpy_s(TagDF61, sizeof(TagDF61), "DF61");
-        strcat_s(TagDF61, sizeof(TagDF61), pbDataBuf);
+        strcpy_s(TagDF61_, sizeof(TagDF61_), "DF61");
+        strcat_s(TagDF61_, sizeof(TagDF61_), pbDataBuf);
     } else if (memcmp(szTag, "DF62", 4) == 0) {
-        strcpy_s(TagDF62, sizeof(TagDF62), "DF62");
-        strcat_s(TagDF62, sizeof(TagDF62), pbDataBuf);
+        strcpy_s(TagDF62_, sizeof(TagDF62_), "DF62");
+        strcat_s(TagDF62_, sizeof(TagDF62_), pbDataBuf);
     } else if (memcmp(szTag, "DF63", 4) == 0) {
-        strcpy_s(TagDF63, sizeof(TagDF63), "DF63");
-        strcat_s(TagDF63, sizeof(TagDF63), pbDataBuf);
+        strcpy_s(TagDF63_, sizeof(TagDF63_), "DF63");
+        strcat_s(TagDF63_, sizeof(TagDF63_), pbDataBuf);
     }
 
     if (memcmp(szTag, "8020", 4) == 0) {
         memcpy(pbTemp, pbData + 5, 16);
-        if (iConnectType == 0) {
-            HexUtil_HexToBytes(pbKey, szTranKey, 32);
-            TriDesDecrypt(pbKey, pbTemp, 16, &pbTemp[80]);
+        if (ConnectType_ == 0) {
+            TriDesDecrypt(TranKey_, pbTemp, 16, &pbTemp[80]);
         } else {
             char data1[1024]{};
             char data2[1024]{};
@@ -1405,80 +1719,84 @@ int32_t CREADER::bApp07(uint8_t *pbData, uint16_t wLen) {
 
             memset(pbTemp1, 0, sizeof(pbTemp1));
 
-            int32_t dwRet = m_hsm.iDecrypt_zek_Manu(data2, wLen * 2, (char *) data1, &m_nDataLenOut);
+            if (!Hsm_) {
+                sprintf_s(ErrTxt_, MAX_BUF_SIZE, "%s:%d HSM interface is not initialized", __FUNCTION__, __LINE__);
+                return false;
+            }
+            int32_t dwRet = Hsm_->iDecrypt_zek_Manu(data2, wLen * 2, (char *) data1, &m_nDataLenOut);
             if (dwRet != 0) {
-                return 109;
+                return false;
             }
 
             HexUtil_HexToBytes(&pbTemp[80], data1, m_nDataLenOut * 2);
         }
 
-        HexUtil_BytesToHex(CARD_KEY_EXApp, &pbTemp[80], 16);
-        ErrLog(CARD_KEY_EXApp, nullptr, 3);
+        HexUtil_BytesToHex(CARD_KEY_EXApp_, &pbTemp[80], 16);
+        ErrLog(CARD_KEY_EXApp_, nullptr, 3);
 
         if (wLen > 0) {
             if (memcmp(szTag, "802013", 6) == 0)
-                HexUtil_BytesToHex(Tag802013, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802013_, &pbTemp[80], 16);
             if (memcmp(szTag, "802014", 6) == 0)
-                HexUtil_BytesToHex(Tag802014, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802014_, &pbTemp[80], 16);
             if (memcmp(szTag, "802015", 6) == 0)
-                HexUtil_BytesToHex(Tag802015, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802015_, &pbTemp[80], 16);
             if (memcmp(szTag, "802016", 6) == 0)
-                HexUtil_BytesToHex(Tag802016, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802016_, &pbTemp[80], 16);
             if (memcmp(szTag, "802017", 6) == 0)
-                HexUtil_BytesToHex(Tag802017, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802017_, &pbTemp[80], 16);
             if (memcmp(szTag, "802018", 6) == 0)
-                HexUtil_BytesToHex(Tag802018, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802018_, &pbTemp[80], 16);
             if (memcmp(szTag, "802019", 6) == 0)
-                HexUtil_BytesToHex(Tag802019, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag802019_, &pbTemp[80], 16);
             if (memcmp(szTag, "80201A", 6) == 0)
-                HexUtil_BytesToHex(Tag80201A, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag80201A_, &pbTemp[80], 16);
             if (memcmp(szTag, "80201B", 6) == 0)
-                HexUtil_BytesToHex(Tag80201B, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag80201B_, &pbTemp[80], 16);
             if (memcmp(szTag, "80201C", 6) == 0)
-                HexUtil_BytesToHex(Tag80201C, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag80201C_, &pbTemp[80], 16);
             if (memcmp(szTag, "80201D", 6) == 0)
-                HexUtil_BytesToHex(Tag80201D, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag80201D_, &pbTemp[80], 16);
             if (memcmp(szTag, "80201E", 6) == 0)
-                HexUtil_BytesToHex(Tag80201E, &pbTemp[80], 16);
+                HexUtil_BytesToHex(Tag80201E_, &pbTemp[80], 16);
         }
     }
 
     if (memcmp(szTag, "902013", 6) == 0) {
-        memcpy(Tag902013, pbDataBuf + 2, 6);
+        memcpy(Tag902013_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "902014", 6) == 0) {
-        memcpy(Tag902014, pbDataBuf + 2, 6);
+        memcpy(Tag902014_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "902015", 6) == 0) {
-        memcpy(Tag902015, pbDataBuf + 2, 6);
+        memcpy(Tag902015_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "902016", 6) == 0) {
-        memcpy(Tag902016, pbDataBuf + 2, 6);
+        memcpy(Tag902016_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "902017", 6) == 0) {
-        memcpy(Tag902017, pbDataBuf + 2, 6);
+        memcpy(Tag902017_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "902018", 6) == 0) {
-        memcpy(Tag902018, pbDataBuf + 2, 6);
+        memcpy(Tag902018_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "902019", 6) == 0) {
-        memcpy(Tag902019, pbDataBuf + 2, 6);
+        memcpy(Tag902019_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "90201A", 6) == 0) {
-        memcpy(Tag90201A, pbDataBuf + 2, 6);
+        memcpy(Tag90201A_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "90201B", 6) == 0) {
-        memcpy(Tag90201B, pbDataBuf + 2, 6);
+        memcpy(Tag90201B_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "90201C", 6) == 0) {
-        memcpy(Tag90201C, pbDataBuf + 2, 6);
+        memcpy(Tag90201C_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "90201D", 6) == 0) {
-        memcpy(Tag90201D, pbDataBuf + 2, 6);
+        memcpy(Tag90201D_, pbDataBuf + 2, 6);
     }
     if (memcmp(szTag, "90201E", 6) == 0) {
-        memcpy(Tag90201E, pbDataBuf + 2, 6);
+        memcpy(Tag90201E_, pbDataBuf + 2, 6);
     }
 
     // 	if (memcmp(szTag, "EF", 2) != 0)
@@ -1528,7 +1846,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
             } else if (nBlockLen == 1 || nBlockLen == 2) {
                 if (nBlockLen == 2) {
                     nBlockLen = nBlockLen / 2;
-                    HexUtil_HexToBytes(bApp, (const char *)pbOneBlock, nBlockLen * 2);
+                    HexUtil_HexToBytes(bApp, (const char *) pbOneBlock, nBlockLen * 2);
                 } else
                     bApp[0] = pbOneBlock[0] & 0xF;
                 memset(pbOneBlock, 0, sizeof(pbOneBlock));
@@ -1587,7 +1905,7 @@ uint32_t CREADER::dwGetCardData(int32_t iDatalen, uint8_t *pbData, uint8_t *pBuf
                         szValue[i] = pbOneBlock[i];
                 } // for get value
 
-                // Tag90/92/9F46/93/9F48/EF02/EF11/EF12/EF13/EF14/EF15/EF16 -->Base64 decode(放在动态库中)
+                // Tag90_/92/9F46/93/9F48/EF02/EF11/EF12/EF13/EF14/EF15/EF16 -->Base64 decode(放在动态库中)
                 //				if ((memcmp(szTag, "0090", 4) == 0) ||
                 //					(memcmp(szTag, "0092", 4) == 0) ||
                 //					(memcmp(szTag, "0093", 4) == 0) ||
@@ -1739,7 +2057,7 @@ bool CREADER::InitTag(uint8_t *pData, uint8_t *pBuffer) {
                 continue;
             } else if (nBlockLen == 2) {
                 nBlockLen = nBlockLen / 2;
-                HexUtil_HexToBytes(bApp, (const char *)pbApp, nApp * 2);
+                HexUtil_HexToBytes(bApp, (const char *) pbApp, nApp * 2);
                 memset(pbApp, 0, sizeof(pbApp));
                 nApp = 0;
                 memset(pbOneBlock, 0, sizeof(pbOneBlock));
@@ -2084,17 +2402,17 @@ bool CREADER::bGetTag_ZY1(uint8_t *pbDataBuf, uint32_t dwDataLen) // 借贷记
                 HexUtil_BytesToHex(szTemp, pTemp, k);
                 memcpy(pTLVData + 9, (uint8_t *) szTemp, k * 2);
                 pbData[0] = 0x01;
-                HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen * 2 + 8) * 2);
+                HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen * 2 + 8) * 2);
                 bApp01(pbData, dwLen * 2);
             } else if (memcmp(pTLVData + 1, "0057", 4) == 0) {
                 memcpy(pTLVData + 9, pTemp, k);
                 pbData[0] = 0x01;
-                HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, 160);
+                HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, 160);
                 bApp01(pbData, 80);
             } else {
                 memcpy(pTLVData + 9, pTemp, k);
                 pbData[0] = 0x01;
-                HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+                HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
                 bApp01(pbData, dwLen);
             }
         }
@@ -2191,7 +2509,7 @@ bool CREADER::bGetTag_ZY2(uint8_t *pbDataBuf, uint32_t dwDataLen) // 电子现�
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+            HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
             bApp02(pbData, dwLen);
         }
     }
@@ -2290,7 +2608,7 @@ bool CREADER::bGetTag_ZY3(uint8_t *pbDataBuf, uint32_t dwDataLen) // qPBOC
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+            HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
             bApp03(pbData, dwLen);
         }
     }
@@ -2396,7 +2714,7 @@ bool CREADER::bGetTag_ZY4(uint8_t *pbDataBuf, uint32_t dwDataLen) // 国密借�
             }
             memcpy(pTLVData + 9, pTemp, k);
             pbData[0] = 0x01;
-            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+            HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
             bApp04(pbData, dwLen);
         }
     }
@@ -2492,7 +2810,7 @@ bool CREADER::bGetTag_ZY5(uint8_t *pbDataBuf, uint32_t dwDataLen) // 电子现�
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+            HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
             bApp05(pbData, dwLen);
         }
     }
@@ -2591,7 +2909,7 @@ bool CREADER::bGetTag_ZY6(uint8_t *pbDataBuf, uint32_t dwDataLen) // 国密qPBOC
             }
             memcpy(pTLVData + 9, pTemp, k + 1);
             pbData[0] = 0x01;
-            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+            HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
             bApp06(pbData, dwLen);
         }
     }
@@ -2715,7 +3033,7 @@ bool CREADER::bGetTag_ZY7(uint8_t *pbDataBuf, uint32_t dwDataLen) // 小额支�
             }
             memcpy(pTLVData + 9, pTemp, k);
             pbData[0] = 0x01;
-            HexUtil_HexToBytes(&pbData[1], (const char *)pTLVData + 1, (dwLen + 8) * 2);
+            HexUtil_HexToBytes(&pbData[1], (const char *) pTLVData + 1, (dwLen + 8) * 2);
             bApp07(pbData, dwLen);
         }
     }
@@ -2733,35 +3051,35 @@ uint32_t CREADER::dwGetSecureDGI() {
 
     // 国密算法SM
     bSendBufLen = 0x20;
-    HexUtil_HexToBytes(pbSendBuf, SEF02, bSendBufLen * 2);
+    HexUtil_HexToBytes(pbSendBuf, SEF02_, bSendBufLen * 2);
     memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
     bSendBufLen = bSendBufLen + 8;
-    TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen, pbRecvBuf);
-    strcat_s(DGI8100, sizeof(DGI8100), "8100");
-    sprintf_s(DGI8100 + 4, sizeof(DGI8100) - 4, "%02x", bSendBufLen);
-    HexUtil_BytesToHex(DGI8100 + 6, pbRecvBuf, bSendBufLen);
+    TriDesEncrypt(CardKeyDekSk_, pbSendBuf, bSendBufLen, pbRecvBuf);
+    strcat_s(DGI8100_, sizeof(DGI8100_), "8100");
+    sprintf_s(DGI8100_ + 4, sizeof(DGI8100_) - 4, "%02x", bSendBufLen);
+    HexUtil_BytesToHex(DGI8100_ + 6, pbRecvBuf, bSendBufLen);
 
-    HexUtil_HexToBytes(pbSendBuf, SEF04, 32);
+    HexUtil_HexToBytes(pbSendBuf, SEF04_, 32);
     //
     // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp,(char*)pbSendBuf); //国密算法
-    HexUtil_HexToBytes(pbSendBuf + 16, SEF08, 32);
+    HexUtil_HexToBytes(pbSendBuf + 16, SEF08_, 32);
     //
     // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp+3,(char*)pbSendBuf+16);
-    HexUtil_HexToBytes(pbSendBuf + 32, SEF06, 32);
+    HexUtil_HexToBytes(pbSendBuf + 32, SEF06_, 32);
     //
     // 	HB_SM4_ENCRYPTO((char*)pbInit,(char*)pbTemp+6,(char*)pbSendBuf+32);
 
-    DGI(DGI9001, sizeof(DGI9001), "9001", "%s%s%s", SEF19, SEF21, SEF20);
+    DGI(DGI9001_, sizeof(DGI9001_), "9001", "%s%s%s", SEF19_, SEF21_, SEF20_);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 48, pbRecvBuf);
-    strcat_s(DGI8001, sizeof(DGI8001), "800130");
-    HexUtil_BytesToHex(DGI8001 + 6, pbRecvBuf, 48);
+    TriDesEncrypt(CardKeyDekSk_, pbSendBuf, 48, pbRecvBuf);
+    strcat_s(DGI8001_, sizeof(DGI8001_), "800130");
+    HexUtil_BytesToHex(DGI8001_ + 6, pbRecvBuf, 48);
 
-    if (strlen(DCTag9F46) > 6) {
+    if (strlen(DCTag9F46_) > 6) {
         memset(pbTemp, 0, sizeof(pbTemp));
-        HexUtil_HexToBytes(pbSendBuf, EMV_UDK, 32);
-        HexUtil_HexToBytes(pbSendBuf + 16, EMV_UDK_mac, 32);
-        HexUtil_HexToBytes(pbSendBuf + 32, EMV_UDK_enc, 32);
+        HexUtil_HexToBytes(pbSendBuf, EMV_UDK_, 32);
+        HexUtil_HexToBytes(pbSendBuf + 16, EMV_UDK_mac_, 32);
+        HexUtil_HexToBytes(pbSendBuf + 32, EMV_UDK_enc_, 32);
 
         // 	TriDesEncrypt(pbSendBuf, pbInit, 8, pbTemp);
         // 	memset(pbInit, 0, 10);
@@ -2769,89 +3087,89 @@ uint32_t CREADER::dwGetSecureDGI() {
         // 	memset(pbInit, 0, 10);
         // 	TriDesEncrypt(&pbSendBuf[32], pbInit, 8, &pbTemp[6]);
 
-        // DGI(DGI9000, sizeof(DGI9000), "9000",  "%s", EMV_CKV);
-        DGI(DGI9000, sizeof(DGI9000), "9000", "%s%s%s", EF19, EF21, EF20);
+        // DGI(DGI9000_, sizeof(DGI9000_), "9000",  "%s", EMV_CKV_);
+        DGI(DGI9000_, sizeof(DGI9000_), "9000", "%s%s%s", EF19_, EF21_, EF20_);
 
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 48, pbRecvBuf);
-        strcat_s(DGI8000, sizeof(DGI8000), "30");
-        HexUtil_BytesToHex(DGI8000 + 6, pbRecvBuf, 48);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, 48, pbRecvBuf);
+        strcat_s(DGI8000_, sizeof(DGI8000_), "30");
+        HexUtil_BytesToHex(DGI8000_ + 6, pbRecvBuf, 48);
 
         memset(pbSendBuf, 0, 300);
         memset(pbRecvBuf, 0, 400);
 
-        if (strlen(EMV_PIN_Value) > 6) {
-            HexUtil_HexToBytes(pbSendBuf, EMV_PIN_Value, 16);
-            TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 8, pbRecvBuf);
-            strcat_s(DGI8010, sizeof(DGI8010), "801008");
-            HexUtil_BytesToHex(DGI8010 + 6, pbRecvBuf, 8);
+        if (strlen(EMV_PIN_Value_) > 6) {
+            HexUtil_HexToBytes(pbSendBuf, EMV_PIN_Value_, 16);
+            TriDesEncrypt(CardKeyDekSk_, pbSendBuf, 8, pbRecvBuf);
+            strcat_s(DGI8010_, sizeof(DGI8010_), "801008");
+            HexUtil_BytesToHex(DGI8010_ + 6, pbRecvBuf, 8);
         }
 
-        if (strlen(DGI8010) < 8) {
-            strcpy_s(EMV_PIN_Value, sizeof(EMV_PIN_Value), "26123456FFFFFFFF");
-            HexUtil_HexToBytes(pbSendBuf, EMV_PIN_Value, 16);
-            TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 8, pbRecvBuf);
-            strcat_s(DGI8010, sizeof(DGI8010), "801008");
-            HexUtil_BytesToHex(DGI8010 + 6, pbRecvBuf, 8);
+        if (strlen(DGI8010_) < 8) {
+            strcpy_s(EMV_PIN_Value_, sizeof(EMV_PIN_Value_), "26123456FFFFFFFF");
+            HexUtil_HexToBytes(pbSendBuf, EMV_PIN_Value_, 16);
+            TriDesEncrypt(CardKeyDekSk_, pbSendBuf, 8, pbRecvBuf);
+            strcat_s(DGI8010_, sizeof(DGI8010_), "801008");
+            HexUtil_BytesToHex(DGI8010_ + 6, pbRecvBuf, 8);
         }
 
-        if (strlen(EMV_PIN_TryLimit) > 0) {
-            strcpy_s(DGI9010, sizeof(DGI9010), "901002");
-            strcat_s(DGI9010, sizeof(DGI9010), EMV_PIN_TryLimit);
-            strcat_s(DGI9010, sizeof(DGI9010), EMV_PIN_TryLimit);
+        if (strlen(EMV_PIN_TryLimit_) > 0) {
+            strcpy_s(DGI9010_, sizeof(DGI9010_), "901002");
+            strcat_s(DGI9010_, sizeof(DGI9010_), EMV_PIN_TryLimit_);
+            strcat_s(DGI9010_, sizeof(DGI9010_), EMV_PIN_TryLimit_);
         } else {
-            strcpy_s(DGI9010, sizeof(DGI9010), "9010020909");
+            strcpy_s(DGI9010_, sizeof(DGI9010_), "9010020909");
         }
 
-        HexUtil_HexToBytes(pbSendBuf, DGI8020 + 6, 384);
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, 192, pbRecvBuf);
-        strcat_s(DGI8020, sizeof(DGI8020), "8020C0");
-        HexUtil_BytesToHex(DGI8020 + 6, pbRecvBuf, 192);
+        HexUtil_HexToBytes(pbSendBuf, DGI8020_ + 6, 384);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, 192, pbRecvBuf);
+        strcat_s(DGI8020_, sizeof(DGI8020_), "8020C0");
+        HexUtil_BytesToHex(DGI8020_ + 6, pbRecvBuf, 192);
 
-        bSendBufLen = strlen(ICC_RSA_Qinv) / 2;
-        if ((bSendBufLen > 0x40) && (iChipType == THD89_E304_CARD)) {
-            strcpy_s(QTag94, sizeof(QTag94), "94141801010018030400280103012807070030010100");
+        bSendBufLen = strlen(ICC_RSA_Qinv_) / 2;
+        if ((bSendBufLen > 0x40) && (ChipType_ == THD89_E304_CARD)) {
+            strcpy_s(QTag94_, sizeof(QTag94_), "94141801010018030400280103012807070030010100");
 
-            DGI(DGI9207, sizeof(DGI9207), "9207", "%s%s%s", Tag82, QTag94, QTag9F10);
+            DGI(DGI9207_, sizeof(DGI9207_), "9207", "%s%s%s", Tag82_, QTag94_, QTag9F10_);
         } else {
-            strcpy_s(QTag94, sizeof(QTag94), "941018010100180304002801030128070700");
+            strcpy_s(QTag94_, sizeof(QTag94_), "941018010100180304002801030128070700");
 
-            DGI(DGI9207, sizeof(DGI9207), "9207", "%s%s%s", Tag82, QTag94, QTag9F10);
+            DGI(DGI9207_, sizeof(DGI9207_), "9207", "%s%s%s", Tag82_, QTag94_, QTag9F10_);
         }
 
-        bSendBufLen = strlen(ICC_RSA_Qinv) / 2;
-        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_Qinv, bSendBufLen * 2);
+        bSendBufLen = strlen(ICC_RSA_Qinv_) / 2;
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_Qinv_, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
-        sprintf_s(DGI8201 + 4, sizeof(DGI8201) - 4, "%02x", bSendBufLen + 8);
-        HexUtil_BytesToHex(DGI8201 + 6, pbRecvBuf, bSendBufLen + 8);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
+        sprintf_s(DGI8201_ + 4, sizeof(DGI8201_) - 4, "%02x", bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8201_ + 6, pbRecvBuf, bSendBufLen + 8);
 
-        bSendBufLen = strlen(ICC_RSA_dq) / 2;
-        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_dq, bSendBufLen * 2);
+        bSendBufLen = strlen(ICC_RSA_dq_) / 2;
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_dq_, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
-        sprintf_s(DGI8202 + 4, sizeof(DGI8202) - 4, "%02x", bSendBufLen + 8);
-        HexUtil_BytesToHex(DGI8202 + 6, pbRecvBuf, bSendBufLen + 8);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
+        sprintf_s(DGI8202_ + 4, sizeof(DGI8202_) - 4, "%02x", bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8202_ + 6, pbRecvBuf, bSendBufLen + 8);
 
-        bSendBufLen = strlen(ICC_RSA_dp) / 2;
-        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_dp, bSendBufLen * 2);
+        bSendBufLen = strlen(ICC_RSA_dp_) / 2;
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_dp_, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
-        sprintf_s(DGI8203 + 4, sizeof(DGI8203) - 4, "%02x", bSendBufLen + 8);
-        HexUtil_BytesToHex(DGI8203 + 6, pbRecvBuf, bSendBufLen + 8);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
+        sprintf_s(DGI8203_ + 4, sizeof(DGI8203_) - 4, "%02x", bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8203_ + 6, pbRecvBuf, bSendBufLen + 8);
 
-        bSendBufLen = strlen(ICC_RSA_Q) / 2;
-        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_Q, bSendBufLen * 2);
+        bSendBufLen = strlen(ICC_RSA_Q_) / 2;
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_Q_, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
-        sprintf_s(DGI8204 + 4, sizeof(DGI8204) - 4, "%02x", bSendBufLen + 8);
-        HexUtil_BytesToHex(DGI8204 + 6, pbRecvBuf, bSendBufLen + 8);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
+        sprintf_s(DGI8204_ + 4, sizeof(DGI8204_) - 4, "%02x", bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8204_ + 6, pbRecvBuf, bSendBufLen + 8);
 
-        bSendBufLen = strlen(ICC_RSA_P) / 2;
-        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_P, bSendBufLen * 2);
+        bSendBufLen = strlen(ICC_RSA_P_) / 2;
+        HexUtil_HexToBytes(pbSendBuf, ICC_RSA_P_, bSendBufLen * 2);
         memcpy(pbSendBuf + bSendBufLen, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-        TriDesEncrypt(pbCardKeyDekSk, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
-        sprintf_s(DGI8205 + 4, sizeof(DGI8205) - 4, "%02x", bSendBufLen + 8);
-        HexUtil_BytesToHex(DGI8205 + 6, pbRecvBuf, bSendBufLen + 8);
+        TriDesEncrypt(CardKeyDekSk_, pbSendBuf, bSendBufLen + 8, pbRecvBuf);
+        sprintf_s(DGI8205_ + 4, sizeof(DGI8205_) - 4, "%02x", bSendBufLen + 8);
+        HexUtil_BytesToHex(DGI8205_ + 6, pbRecvBuf, bSendBufLen + 8);
     }
     return 0;
 }
@@ -2865,13 +3183,9 @@ uint32_t CREADER::dwInstall(uint8_t bSafeLevel) {
     char pbRecvBuf[1024];
     char szTemp[1024];
 
-    char cErrInfo[1024];
-    cErrInfo[0] = '\0';
-    char cErrTxt[1024];
-
-    cModuleName = "dwInstall:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInstall", "");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    char cInfo[1024];
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwInstall", "");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     sprintf_s(pbSendBuf, sizeof(pbSendBuf), "%s", "00A4040008A000000003000000");
 
@@ -2908,7 +3222,7 @@ uint32_t CREADER::dwInstall(uint8_t bSafeLevel) {
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     // DEL DATA AID
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02x%s", strlen(Tag4F) / 2, Tag4F);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "80E40000%02x%s", strlen(Tag4F_) / 2, Tag4F_);
     dwRet = dwAPDU(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
 
     strcpy_s(szTemp, sizeof(szTemp), "07D15600002745440AD15600002745445053450E315041592E5359532E4444463031010002c90000");
@@ -2925,7 +3239,7 @@ uint32_t CREADER::dwInstall(uint8_t bSafeLevel) {
 
     strcpy_s(szTemp, sizeof(szTemp), "07D156000027454408D156000027454401");
     bSendBufLen = strlen(szTemp);
-    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02X%s", strlen(Tag4F + 4) / 2, Tag4F + 4);
+    sprintf_s(&szTemp[bSendBufLen], sizeof(szTemp) - bSendBufLen, "%02X%s", strlen(Tag4F_ + 4) / 2, Tag4F_ + 4);
 
     strcat_s(szTemp, sizeof(szTemp), "011006C904000002A200");
 
@@ -2948,26 +3262,20 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
     uint8_t pbTermChallenge[32]{};
     uint8_t pbTemp[512]{};
     uint8_t pbInit[512]{};
-    uint8_t pbKmcKey[512]{};
     char szTemp[512]{};
 
     char szTemp1[512]{};
     char szTemp2[512]{};
     char szTemp3[512]{};
 
-    //	char    cModuleName[512]      {};
-    char cErrInfo[512]{};
-    char cErrTxt[512]{};
+    //	char    ModuleName_[512]      {};
+    char cInfo[512]{};
 
     char szKeyType = '0';
     uint32_t dwRet = 0;
 
-    cModuleName = "dwAuthention:";
-
-    HexUtil_HexToBytes(pbKmcKey, pbKmc, 32);
-
-    memset(pbInitVec, 0, 8);
-    P1P2 = 0;
+    memset(InitVec_, 0, 8);
+    P1P2_ = 0;
 
     memcpy(pbTermChallenge, "\x20\x21\x22\x23\x24\x25\x26\x27", 8);
     strcpy_s((char *) pbSendBuf, sizeof(pbSendBuf), "80500100082021222324252627");
@@ -2976,69 +3284,69 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
         return dwRet;
 
     memset(pbSendBuf, 0, sizeof(pbSendBuf));
-    HexUtil_HexToBytes(pbSendBuf, (const char *)pbRecvBuf, strlen((char *) pbRecvBuf));
+    HexUtil_HexToBytes(pbSendBuf, (const char *) pbRecvBuf, strlen((char *) pbRecvBuf));
 
     memcpy(pbKeyData, pbSendBuf, 10);
-    bAlgSCP = pbSendBuf[11];
+    AlgSCP_ = pbSendBuf[11];
     memcpy(pbCardChallenge, &pbSendBuf[12], 8);
     memcpy(pbCardCryto, &pbSendBuf[20], 8);
 
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
-    strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcpy_s(KeyData_, sizeof(KeyData_), szTemp);
     // enc子密钥和过程密钥
 
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
-    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyEnc);
+    TriDesEncrypt(CardKeyKMC_, pbSendBuf, 16, CardKeyEnc_);
 
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
 
     // mac子密钥
 
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
-    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyMac);
+    TriDesEncrypt(CardKeyKMC_, pbSendBuf, 16, CardKeyMac_);
 
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
 
     // dek子密钥
 
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
-    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyDek);
+    TriDesEncrypt(CardKeyKMC_, pbSendBuf, 16, CardKeyDek_);
 
-    if (bAlgSCP == 1) {
+    if (AlgSCP_ == 1) {
         memcpy(pbSendBuf, pbCardChallenge + 4, 4);
         memcpy(pbSendBuf + 4, pbTermChallenge, 4);
         memcpy(pbSendBuf + 8, pbCardChallenge, 4);
         memcpy(pbSendBuf + 12, pbTermChallenge + 4, 4);
-        TriDesEncrypt(pbCardKeyEnc, pbSendBuf, 16, pbCardKeyEncSk);
-        TriDesEncrypt(pbCardKeyMac, pbSendBuf, 16, pbCardKeyMacSk);
-        memcpy(pbCardKeyDekSk, pbCardKeyDek, 16);
-    } else if (bAlgSCP == 2) {
+        TriDesEncrypt(CardKeyEnc_, pbSendBuf, 16, CardKeyEncSk_);
+        TriDesEncrypt(CardKeyMac_, pbSendBuf, 16, CardKeyMacSk_);
+        memcpy(CardKeyDekSk_, CardKeyDek_, 16);
+    } else if (AlgSCP_ == 2) {
         memset(pbSendBuf, 0, 16);
         memcpy(pbSendBuf, "\x01\x82", 2);
         memcpy(pbSendBuf + 2, pbCardChallenge, 2);
-        TriDesEncryptCBC(pbCardKeyEnc, 16, pbInit, pbSendBuf, 16, pbCardKeyEncSk);
+        TriDesEncryptCBC(CardKeyEnc_, 16, pbInit, pbSendBuf, 16, CardKeyEncSk_);
         memset(pbSendBuf, 0, 16);
         memset(pbInit, 0, 16);
         memcpy(pbSendBuf, "\x01\x01", 2);
         memcpy(pbSendBuf + 2, pbCardChallenge, 2);
-        TriDesEncryptCBC(pbCardKeyMac, 16, pbInit, pbSendBuf, 16, pbCardKeyMacSk);
+        TriDesEncryptCBC(CardKeyMac_, 16, pbInit, pbSendBuf, 16, CardKeyMacSk_);
         memset(pbSendBuf, 0, 16);
         memset(pbInit, 0, 16);
         memcpy(pbSendBuf, "\x01\x81", 2);
         memcpy(pbSendBuf + 2, pbCardChallenge, 2);
-        TriDesEncryptCBC(pbCardKeyDek, 16, pbInit, pbSendBuf, 16, pbCardKeyDekSk);
+        TriDesEncryptCBC(CardKeyDek_, 16, pbInit, pbSendBuf, 16, CardKeyDekSk_);
     }
 
     // verify cardcryto
@@ -3047,12 +3355,12 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
     memcpy(pbSendBuf + 8, pbCardChallenge, 8);
     memcpy(pbSendBuf + 16, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 
-    TriDesEncryptCBC(pbCardKeyEncSk, 16, pbInit, pbSendBuf, 24, pbRecvBuf);
+    TriDesEncryptCBC(CardKeyEncSk_, 16, pbInit, pbSendBuf, 24, pbRecvBuf);
     memcpy(pbRecvBuf, &pbRecvBuf[16], 8);
 
     if (memcmp(&pbRecvBuf[0], pbCardCryto, 8) != 0) {
-        sprintf_s(cErrTxt, sizeof(cErrTxt), "Check Card pbCardCryto Erro", "");
-        fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 10, cErrTxt, cErrInfo);
+        sprintf_s(cInfo, sizeof(cInfo), "Check Card pbCardCryto Erro", "");
+        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 10, cInfo, ErrTxt_);
         return 10;
     }
 
@@ -3061,14 +3369,14 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
     memcpy(pbSendBuf + 8, pbTermChallenge, 8);
     memcpy(pbSendBuf + 16, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
 
-    // 	if (iConnectType!=0)
+    // 	if (ConnectType_!=0)
     // 	{
-    // 		dwRet = m_hsm.iMac_sk(szKeyType, szEncCipher, szTemp, szTemp1);
+    // 		dwRet = Hsm_->iMac_sk(szKeyType, EncCipher_, szTemp, szTemp1);
     // 		if(dwRet != 0)	return 15;
     // 	}
     // 	else
     // 	{
-    TriDesEncryptCBC(pbCardKeyEncSk, 16, pbInit, pbSendBuf, 24, pbRecvBuf);
+    TriDesEncryptCBC(CardKeyEncSk_, 16, pbInit, pbSendBuf, 24, pbRecvBuf);
     memcpy(pbRecvBuf, &pbRecvBuf[16], 8);
     //	}
 
@@ -3082,10 +3390,10 @@ uint32_t CREADER::dwAuthention(uint8_t bSafeLevel) {
     HexUtil_BytesToHex(&szTemp[10], pbRecvBuf, 8);
     sprintf_s((char *) pbSendBuf, sizeof(pbSendBuf), "%s", szTemp);
 
-    bSafe = bSafeLevel;
-    bIsAuth = true;
+    Safe_ = bSafeLevel;
+    IsAuth_ = true;
     dwRet = dwAPDU((char *) pbSendBuf, (char *) pbRecvBuf, sizeof(pbRecvBuf));
-    bIsAuth = false;
+    IsAuth_ = false;
     return dwRet;
 }
 
@@ -3096,12 +3404,9 @@ uint32_t CREADER::dwInitEC(uint8_t bSafeLevel) {
     char pbRecvBuf[1024]{};
     char tempdata[1024]{};
 
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
-
-    cModuleName = "dwInitEC:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInitEC", "");
-    fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    char cInfo[1024]{};
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwInitEC", "");
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     strcpy_s(pbSendBuf, sizeof(pbSendBuf), "00A404000E315041592E5359532E4444463031");
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
@@ -3112,11 +3417,11 @@ uint32_t CREADER::dwInitEC(uint8_t bSafeLevel) {
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGIec9102);
+    dwRet = dwStroeData(DGIec9102_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwLastStroeData(DGIec0101);
+    dwRet = dwLastStroeData(DGIec0101_);
     if (dwRet != 0x0)
         return dwRet;
 
@@ -3131,7 +3436,7 @@ uint32_t CREADER::dwSecureStroeData(char *DGI) {
     uint32_t dwTempLen = 0;
     uint16_t wTemp = 0;
 
-    wTemp = ((P1P2 >> 8) & 0x00FF) + ((P1P2 << 8) & 0xFF00);
+    wTemp = ((P1P2_ >> 8) & 0x00FF) + ((P1P2_ << 8) & 0xFF00);
     dwTempLen = strlen(DGI) / 2;
     HexUtil_HexToBytes(pbTemp, DGI, dwTempLen * 2);
 
@@ -3141,10 +3446,10 @@ uint32_t CREADER::dwSecureStroeData(char *DGI) {
     pbSendBuf[4] = (uint8_t) dwTempLen;
     memcpy(&pbSendBuf[5], pbTemp, dwTempLen);
 
-    HexUtil_BytesToHex((char *)pbTemp, pbSendBuf, dwTempLen + 5);
+    HexUtil_BytesToHex((char *) pbTemp, pbSendBuf, dwTempLen + 5);
     dwRet = dwAPDU((char *) pbTemp, (char *) pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet == 0x0)
-        P1P2++;
+        P1P2_++;
 
     return dwRet;
 }
@@ -3156,13 +3461,10 @@ uint32_t CREADER::dwInitQC(uint8_t bSafeLevel) {
     char pbRecvBuf[1024]{};
     char tempdata[1024]{};
 
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
+    char cInfo[1024]{};
     char szTemp1[512]{}, szTemp2[512]{}, szTemp3[512]{};
-    cModuleName = "dwInitQC:";
-
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInitQC", "");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwInitQC", "");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     strcpy_s(pbSendBuf, sizeof(pbSendBuf), "00A404000E325041592E5359532E4444463031");
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
@@ -3179,20 +3481,20 @@ uint32_t CREADER::dwInitQC(uint8_t bSafeLevel) {
     strcpy_s(szTemp3, sizeof(szTemp3),
              "61194F08A000000632010106500A4D4F545F545F4341534887010261174F08A00000063201010550084D4F545F545F4550870103");
 
-    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0x61, "%s%s%s", Tag4F, Tag50, Tag87).c_str());
+    strcpy_s(szTemp1, sizeof(szTemp1), TLV(0x61, "%s%s%s", Tag4F_, Tag50_, Tag87_).c_str());
     strcat_s(szTemp1, sizeof(szTemp1), szTemp3);
 
-    if (iChipType == FM_JAVA_CARD || iChipType == FM_JAVA_9318_CARD) {
-        DGI(DGIq9102, sizeof(DGIq9102), "9102", "%s", szTemp1);
+    if (ChipType_ == FM_JAVA_CARD || ChipType_ == FM_JAVA_9318_CARD) {
+        DGI(DGIq9102_, sizeof(DGIq9102_), "9102", "%s", szTemp1);
     } else {
         strcpy_s(szTemp2, sizeof(szTemp2), TLV(0xBF0C, "%s", szTemp1).c_str());
 
         memset(szTemp1, 0, sizeof(szTemp1));
         strcpy_s(szTemp1, sizeof(szTemp1), TLV(0xA5, "%s", szTemp2).c_str());
-        DGI(DGIq9102, sizeof(DGIq9102), "9102", "%s", szTemp1);
+        DGI(DGIq9102_, sizeof(DGIq9102_), "9102", "%s", szTemp1);
     }
 
-    dwRet = dwLastStroeData(DGIq9102);
+    dwRet = dwLastStroeData(DGIq9102_);
 
     return dwRet;
 }
@@ -3203,14 +3505,11 @@ uint32_t CREADER::dwInitDC(uint8_t bSafeLevel) {
     char pbSendBuf[1024]{};
     char pbRecvBuf[1024]{};
 
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
+    char cInfo[1024]{};
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwInitDC", "");
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    cModuleName = "dwInitDC:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwInitDC", "");
-    fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
-
-    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "00A40400%02x%s", strlen(Tag4F) / 2 - 2, Tag4F + 4);
+    sprintf_s(pbSendBuf, sizeof(pbSendBuf), "00A40400%02x%s", strlen(Tag4F_) / 2 - 2, Tag4F_ + 4);
     dwRet = CardCommand(pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet != 0x0)
         return dwRet;
@@ -3221,264 +3520,264 @@ uint32_t CREADER::dwInitDC(uint8_t bSafeLevel) {
 
     dwGetSecureDGI();
 
-    dwRet = dwStroeData(DGI0101);
+    dwRet = dwStroeData(DGI0101_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0102);
+    dwRet = dwStroeData(DGI0102_);
     if (dwRet != 0x0)
         return dwRet;
 
-    if (strlen(DGI0201) > 6) {
-        dwRet = dwStroeData(DGI0201);
+    if (strlen(DGI0201_) > 6) {
+        dwRet = dwStroeData(DGI0201_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    if (strlen(DGI0202) > 6) {
-        dwRet = dwStroeData(DGI0202);
+    if (strlen(DGI0202_) > 6) {
+        dwRet = dwStroeData(DGI0202_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    if (strlen(DGI0203) > 6) {
-        dwRet = dwStroeData(DGI0203);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-
-    if (strlen(DGI0204) > 6) {
-        dwRet = dwStroeData(DGI0204);
+    if (strlen(DGI0203_) > 6) {
+        dwRet = dwStroeData(DGI0203_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0205) > 6) {
-        dwRet = dwStroeData(DGI0205);
+    if (strlen(DGI0204_) > 6) {
+        dwRet = dwStroeData(DGI0204_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0206) > 6) {
-        dwRet = dwStroeData(DGI0206);
+    if (strlen(DGI0205_) > 6) {
+        dwRet = dwStroeData(DGI0205_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0208) > 6) {
-        dwRet = dwStroeData(DGI0208);
+    if (strlen(DGI0206_) > 6) {
+        dwRet = dwStroeData(DGI0206_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0301) > 6) {
-        dwRet = dwStroeData(DGI0301);
+    if (strlen(DGI0208_) > 6) {
+        dwRet = dwStroeData(DGI0208_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0302) > 6) {
-        dwRet = dwStroeData(DGI0302);
+    if (strlen(DGI0301_) > 6) {
+        dwRet = dwStroeData(DGI0301_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0303) > 6) {
-        dwRet = dwStroeData(DGI0303);
+    if (strlen(DGI0302_) > 6) {
+        dwRet = dwStroeData(DGI0302_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0304) > 6) {
-        dwRet = dwStroeData(DGI0304);
+    if (strlen(DGI0303_) > 6) {
+        dwRet = dwStroeData(DGI0303_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0305) > 6) {
-        dwRet = dwStroeData(DGI0305);
+    if (strlen(DGI0304_) > 6) {
+        dwRet = dwStroeData(DGI0304_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0306) > 6) {
-        dwRet = dwStroeData(DGI0306);
+    if (strlen(DGI0305_) > 6) {
+        dwRet = dwStroeData(DGI0305_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    if (strlen(DGI0307) > 6) {
-        dwRet = dwStroeData(DGI0307);
+
+    if (strlen(DGI0306_) > 6) {
+        dwRet = dwStroeData(DGI0306_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    dwRet = dwStroeData(DGI0401);
+    if (strlen(DGI0307_) > 6) {
+        dwRet = dwStroeData(DGI0307_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    dwRet = dwStroeData(DGI0401_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0402);
+    dwRet = dwStroeData(DGI0402_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0403);
+    dwRet = dwStroeData(DGI0403_);
     if (dwRet != 0x0)
         return dwRet;
 
-    // dwRet = dwStroeData(DGI0404);
+    // dwRet = dwStroeData(DGI0404_);
     // if (dwRet != 0x0)	return dwRet;
 
-    dwRet = dwStroeData(DGI0405);
+    dwRet = dwStroeData(DGI0405_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI0406);
+    dwRet = dwStroeData(DGI0406_);
     if (dwRet != 0x0)
         return dwRet;
 
-    // dwRet = dwStroeData(DGI0407);
+    // dwRet = dwStroeData(DGI0407_);
     // if (dwRet != 0x0)	return dwRet;
 
-    dwRet = dwStroeData(DGI0408);
+    dwRet = dwStroeData(DGI0408_);
     if (dwRet != 0x0)
         return dwRet;
 
-    if (strlen(DGI0501) > 6) {
-        dwRet = dwStroeData(DGI0501);
+    if (strlen(DGI0501_) > 6) {
+        dwRet = dwStroeData(DGI0501_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0502) > 6) {
-        dwRet = dwStroeData(DGI0502);
+    if (strlen(DGI0502_) > 6) {
+        dwRet = dwStroeData(DGI0502_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0503) > 6) {
-        dwRet = dwStroeData(DGI0503);
+    if (strlen(DGI0503_) > 6) {
+        dwRet = dwStroeData(DGI0503_);
         if (dwRet != 0x0)
             return dwRet;
     }
-    if (strlen(DGI0504) > 6) {
-        dwRet = dwStroeData(DGI0504);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-
-    if (strlen(DGI0505) > 6) {
-        dwRet = dwStroeData(DGI0505);
+    if (strlen(DGI0504_) > 6) {
+        dwRet = dwStroeData(DGI0504_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGI0506) > 6) {
-        dwRet = dwStroeData(DGI0506);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    if (strlen(DGI0507) > 6) {
-        dwRet = dwStroeData(DGI0507);
+    if (strlen(DGI0505_) > 6) {
+        dwRet = dwStroeData(DGI0505_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    dwRet = dwStroeData(DGI0D01);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI0E01);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9103);
-    if (dwRet != 0x0)
-        return dwRet;
-    dwRet = dwStroeData(DGI9102);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9203);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9104);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9207);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9200);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8201);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8202);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8203);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8204);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8205);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwSecureStroeData(DGI8000);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    dwRet = dwStroeData(DGI9000);
-    if (dwRet != 0x0)
-        return dwRet;
-
-    if (strlen(DGI8010) > 16) {
-        dwRet = dwSecureStroeData(DGI8010);
+    if (strlen(DGI0506_) > 6) {
+        dwRet = dwStroeData(DGI0506_);
         if (dwRet != 0x0)
             return dwRet;
-
-        dwRet = dwStroeData(DGI9010);
+    }
+    if (strlen(DGI0507_) > 6) {
+        dwRet = dwStroeData(DGI0507_);
         if (dwRet != 0x0)
             return dwRet;
     }
 
-    if (strlen(DGIA001) > 6) {
-        dwRet = dwStroeData(DGIA001);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    if (strlen(DGI8020) > 6) {
-        dwRet = dwSecureStroeData(DGI8020);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    if (strlen(DGI9020) > 6) {
-        dwRet = dwStroeData(DGI9020);
-        if (dwRet != 0x0)
-            return dwRet;
-    }
-    dwRet = dwStroeData(DGI9301);
+    dwRet = dwStroeData(DGI0D01_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9303);
+    dwRet = dwStroeData(DGI0E01_);
     if (dwRet != 0x0)
         return dwRet;
 
-    dwRet = dwStroeData(DGI9307);
+    dwRet = dwStroeData(DGI9103_);
+    if (dwRet != 0x0)
+        return dwRet;
+    dwRet = dwStroeData(DGI9102_);
     if (dwRet != 0x0)
         return dwRet;
 
-    DGI8100[1] = 0x36;
-    DGI8100[2] = 0x30;
-    DGI8100[3] = 0x31;
-    dwRet = dwSecureStroeData(DGI8100);
+    dwRet = dwStroeData(DGI9203_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9104_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9207_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9200_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8201_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8202_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8203_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8204_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8205_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwSecureStroeData(DGI8000_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9000_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    if (strlen(DGI8010_) > 16) {
+        dwRet = dwSecureStroeData(DGI8010_);
+        if (dwRet != 0x0)
+            return dwRet;
+
+        dwRet = dwStroeData(DGI9010_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+
+    if (strlen(DGIA001_) > 6) {
+        dwRet = dwStroeData(DGIA001_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    if (strlen(DGI8020_) > 6) {
+        dwRet = dwSecureStroeData(DGI8020_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    if (strlen(DGI9020_) > 6) {
+        dwRet = dwStroeData(DGI9020_);
+        if (dwRet != 0x0)
+            return dwRet;
+    }
+    dwRet = dwStroeData(DGI9301_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9303_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    dwRet = dwStroeData(DGI9307_);
+    if (dwRet != 0x0)
+        return dwRet;
+
+    DGI8100_[1] = 0x36;
+    DGI8100_[2] = 0x30;
+    DGI8100_[3] = 0x31;
+    dwRet = dwSecureStroeData(DGI8100_);
     if (dwRet != 0x0)
         return dwRet;
 
@@ -3494,7 +3793,7 @@ uint32_t CREADER::dwInitDC(uint8_t bSafeLevel) {
     // 	dwRet = dwStroeData(DGI9030);
     // 	if (dwRet != 0x0)	return dwRet;
 
-    dwRet = dwLastStroeData(DGI9300);
+    dwRet = dwLastStroeData(DGI9300_);
     if (dwRet != 0x0)
         return dwRet;
     return dwRet;
@@ -3504,12 +3803,9 @@ uint32_t CREADER::dwSetCPLC(uint8_t bSafeLevel, char *bcplc) {
     uint32_t dwRet = 0;
     char pbSendBuf[300]{};
     char pbRecvBuf[400]{};
-    char cErrInfo[512]{};
-    char cErrTxt[512]{};
-
-    cModuleName = "dwSetCPLC:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwSetCPLC", "");
-    fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    char cInfo[512]{};
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwSetCPLC", "");
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     strcpy_s(pbSendBuf, sizeof(pbSendBuf), "00A4040008A000000003000000");
 
@@ -3573,18 +3869,15 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
     uint8_t pbKmcKey[40]{};
     char szResp[1024]{};
     uint8_t tempapdu[1024];
-    const char *cModuleName = "";
-    char cErrInfo[512]{};
-    char cErrTxt[512]{};
 
-    cModuleName = "dwAuthention_KMU:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwAuthention_KMU", "");
-    fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    char cInfo[512]{};
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwAuthention_KMU", "");
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
-    HexUtil_HexToBytes(pbKmcKey, CARD_KEY, 32);
+    HexUtil_HexToBytes(pbKmcKey, CARD_KEY_, 32);
 
-    memset(pbInitVec, 0, 8);
-    P1P2 = 0;
+    memset(InitVec_, 0, 8);
+    P1P2_ = 0;
 
     memcpy(pbTermChallenge, "\x20\x21\x22\x23\x24\x25\x26\x27", 8);
 
@@ -3594,69 +3887,69 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
 
     dwTempLen = bSendBufLen;
     memset(tempapdu, 0, sizeof(tempapdu));
-    HexUtil_BytesToHex((char *)tempapdu, pbSendBuf, dwTempLen);
+    HexUtil_BytesToHex((char *) tempapdu, pbSendBuf, dwTempLen);
     dwRet = CardCommand((char *) tempapdu, szResp, sizeof(szResp));
     if (dwRet != 0x0)
         return dwRet;
     HexUtil_HexToBytes(pbSendBuf, szResp, strlen(szResp));
 
     memcpy(pbKeyData, pbSendBuf, 10);
-    bAlgSCP = pbSendBuf[11];
+    AlgSCP_ = pbSendBuf[11];
     memcpy(pbCardChallenge, &pbSendBuf[12], 8);
     memcpy(pbCardCryto, &pbSendBuf[20], 8);
 
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
-    strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcpy_s(KeyData_, sizeof(KeyData_), szTemp);
     // enc子密钥和过程密钥
 
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
-    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyEnc);
+    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, CardKeyEnc_);
 
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
     // mac子密钥
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
-    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyMac);
+    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, CardKeyMac_);
 
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
     // dek子密钥
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
-    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, pbCardKeyDek);
+    TriDesEncrypt(pbKmcKey, pbSendBuf, 16, CardKeyDek_);
 
-    if (bAlgSCP == 1) {
+    if (AlgSCP_ == 1) {
         memcpy(pbSendBuf, pbCardChallenge + 4, 4);
         memcpy(pbSendBuf + 4, pbTermChallenge, 4);
         memcpy(pbSendBuf + 8, pbCardChallenge, 4);
         memcpy(pbSendBuf + 12, pbTermChallenge + 4, 4);
-        TriDesEncrypt(pbCardKeyEnc, pbSendBuf, 16, pbCardKeyEncSk);
-        TriDesEncrypt(pbCardKeyMac, pbSendBuf, 16, pbCardKeyMacSk);
-        memcpy(pbCardKeyDekSk, pbCardKeyDek, 16);
-    } else if (bAlgSCP == 2) {
+        TriDesEncrypt(CardKeyEnc_, pbSendBuf, 16, CardKeyEncSk_);
+        TriDesEncrypt(CardKeyMac_, pbSendBuf, 16, CardKeyMacSk_);
+        memcpy(CardKeyDekSk_, CardKeyDek_, 16);
+    } else if (AlgSCP_ == 2) {
         memset(pbSendBuf, 0, 16);
         memcpy(pbSendBuf, "\x01\x82", 2);
         memcpy(pbSendBuf + 2, pbCardChallenge, 2);
-        TriDesEncryptCBC(pbCardKeyEnc, pbInit, pbSendBuf, 16, pbCardKeyEncSk);
+        TriDesEncryptCBC(CardKeyEnc_, pbInit, pbSendBuf, 16, CardKeyEncSk_);
         memset(pbSendBuf, 0, 16);
         memset(pbInit, 0, 16);
         memcpy(pbSendBuf, "\x01\x01", 2);
         memcpy(pbSendBuf + 2, pbCardChallenge, 2);
-        TriDesEncryptCBC(pbCardKeyMac, pbInit, pbSendBuf, 16, pbCardKeyMacSk);
+        TriDesEncryptCBC(CardKeyMac_, pbInit, pbSendBuf, 16, CardKeyMacSk_);
         memset(pbSendBuf, 0, 16);
         memset(pbInit, 0, 16);
         memcpy(pbSendBuf, "\x01\x81", 2);
         memcpy(pbSendBuf + 2, pbCardChallenge, 2);
-        TriDesEncryptCBC(pbCardKeyDek, pbInit, pbSendBuf, 16, pbCardKeyDekSk);
+        TriDesEncryptCBC(CardKeyDek_, pbInit, pbSendBuf, 16, CardKeyDekSk_);
     }
 
     // verify cardcryto
@@ -3664,7 +3957,7 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
     memcpy(pbSendBuf, pbTermChallenge, 8);
     memcpy(pbSendBuf + 8, pbCardChallenge, 8);
     memcpy(pbSendBuf + 16, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-    TriDesEncryptCBC(pbCardKeyEncSk, pbInit, pbSendBuf, 24, pbRecvBuf);
+    TriDesEncryptCBC(CardKeyEncSk_, pbInit, pbSendBuf, 24, pbRecvBuf);
     if (memcmp(&pbRecvBuf[16], pbCardCryto, 8) != 0)
         return 2;
 
@@ -3672,7 +3965,7 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
     memcpy(pbSendBuf, pbCardChallenge, 8);
     memcpy(pbSendBuf + 8, pbTermChallenge, 8);
     memcpy(pbSendBuf + 16, "\x80\x0\x0\x0\x0\x0\x0\x0", 8);
-    TriDesEncryptCBC(pbCardKeyEncSk, pbInit, pbSendBuf, 24, pbRecvBuf);
+    TriDesEncryptCBC(CardKeyEncSk_, pbInit, pbSendBuf, 24, pbRecvBuf);
 
     memcpy(pbSendBuf, "\x84\x82\x0\x0\x10", 5);
     pbSendBuf[2] = bSafeLevel;
@@ -3680,20 +3973,20 @@ uint32_t CREADER::dwAuthention_KMU(uint8_t bSafeLevel) {
 
     memcpy(pbTemp, pbSendBuf, 13);
     memcpy(pbTemp + 13, "\x80\x0\x0", 3);
-    iMacCBC(pbCardKeyMacSk, bAlgSCP, pbTemp, 13, pbInitVec, pbRecvBuf);
+    iMacCBC(CardKeyMacSk_, AlgSCP_, pbTemp, 13, InitVec_, pbRecvBuf);
 
-    memcpy(pbInitVec, pbRecvBuf, 8);
+    memcpy(InitVec_, pbRecvBuf, 8);
 
-    memcpy(pbSendBuf + 13, pbInitVec, 8);
+    memcpy(pbSendBuf + 13, InitVec_, 8);
 
     bSendBufLen = 21;
 
     dwTempLen = bSendBufLen;
     memset(tempapdu, 0, sizeof(tempapdu));
-    HexUtil_BytesToHex((char *)tempapdu, pbSendBuf, dwTempLen);
+    HexUtil_BytesToHex((char *) tempapdu, pbSendBuf, dwTempLen);
     dwRet = CardCommand((char *) tempapdu, szResp, sizeof(szResp));
 
-    bSafe = bSafeLevel;
+    Safe_ = bSafeLevel;
     return dwRet;
 }
 
@@ -3714,12 +4007,10 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
     char szTemp[1024]{};
     char szPutKeyBuf[1024]{};
 
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
+    char cInfo[1024]{};
     uint8_t pbTermChallenge[512]{};
-    cModuleName = "dwChangeKey_JAVA:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwChangeKey_JAVA", "");
-    fnWriteLogType(m_nChannelHandle, NORMAL_LEVEL, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwChangeKey_JAVA", "");
+    fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     strcpy_s((char *) pbSendBuf, sizeof(pbSendBuf), "00A4040008A000000003000000");
 
@@ -3737,7 +4028,7 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
         return dwRet;
 
     memset(pbSendBuf, 0, sizeof(pbSendBuf));
-    HexUtil_HexToBytes(pbSendBuf, (const char *)pbRecvBuf, strlen((char *) pbRecvBuf));
+    HexUtil_HexToBytes(pbSendBuf, (const char *) pbRecvBuf, strlen((char *) pbRecvBuf));
     memcpy(pbKeyData, pbSendBuf, 10);
 
     dwRet = dwAuthention_KMU(bSafeLevel);
@@ -3746,19 +4037,19 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
 
     HexUtil_HexToBytes(pbKMUKey, "404142434445464748494A4B4C4D4E4F", 32);
     // enc子密钥
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
-    strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcpy_s(KeyData_, sizeof(KeyData_), szTemp);
     HexUtil_HexToBytes((uint8_t *) pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, (uint8_t *) pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbKMUKey, pbInit, 8, pbCkv);
     HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbKMUKey, 16, (uint8_t *) pbSendBuf);
+    TriDesEncrypt(CardKeyDekSk_, pbKMUKey, 16, (uint8_t *) pbSendBuf);
     HexUtil_BytesToHex(szKmuCipher, (uint8_t *) pbSendBuf, 16);
 
     strcpy_s(szPutKeyBuf, sizeof(szPutKeyBuf), "018010");
@@ -3767,19 +4058,19 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szTempchk);
 
     // mac子密钥
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
     HexUtil_HexToBytes((uint8_t *) pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, (uint8_t *) pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbKMUKey, pbInit, 8, pbCkv);
     HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbKMUKey, 16, pbSendBuf);
+    TriDesEncrypt(CardKeyDekSk_, pbKMUKey, 16, pbSendBuf);
     HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
@@ -3788,19 +4079,19 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szTempchk);
 
     // dek子密钥
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbKMUKey, pbInit, 8, pbCkv);
     HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbKMUKey, 16, pbSendBuf);
+    TriDesEncrypt(CardKeyDekSk_, pbKMUKey, 16, pbSendBuf);
     HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
@@ -3819,7 +4110,7 @@ uint32_t CREADER::dwChangeKey_JAVA(uint8_t bSafeLevel) {
 
     dwRet = dwAPDU((char *) pbSendBuf, (char *) pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet == 0x0)
-        P1P2++;
+        P1P2_++;
 
     return dwRet;
 }
@@ -3843,13 +4134,10 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
     char szTemp[1024]{};
     char szPutKeyBuf[1024]{};
 
-    char cErrInfo[1024]{};
-    char cErrTxt[1024]{};
+    char cInfo[1024]{};
     uint8_t pbTermChallenge[512]{};
-
-    cModuleName = "dwPutKey:";
-    sprintf_s((char *) cErrTxt, sizeof(cErrTxt), "dwPutKey", "");
-    fnWriteLogType(m_nChannelHandle, 1, cModuleName, 0, cErrTxt, cErrInfo);
+    sprintf_s((char *) cInfo, sizeof(cInfo), "dwPutKey", "");
+    fnWriteLog_(ChannelHandle_, 1, __FUNCTION__, 0, cInfo, ErrTxt_);
 
     strcpy_s((char *) pbSendBuf, sizeof(pbSendBuf), "00A4040008A000000003000000");
 
@@ -3875,22 +4163,22 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
     if (dwRet != 0x0)
         return dwRet;
 
-    HexUtil_HexToBytes(pbKMUKey, CARD_KEY, 32);
+    HexUtil_HexToBytes(pbKMUKey, CARD_KEY_, 32);
 
     // enc子密钥
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F001");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F01");
-    strcpy_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcpy_s(KeyData_, sizeof(KeyData_), szTemp);
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbCardKey, pbInit, 8, pbCkv);
     HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbCardKey, 16, pbSendBuf);
+    TriDesEncrypt(CardKeyDekSk_, pbCardKey, 16, pbSendBuf);
     HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcpy_s(szPutKeyBuf, sizeof(szPutKeyBuf), "018010");
@@ -3899,19 +4187,19 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szTempchk);
 
     // mac子密钥
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F002");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F02");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbCardKey, pbInit, 8, pbCkv);
     HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbCardKey, 16, pbSendBuf);
+    TriDesEncrypt(CardKeyDekSk_, pbCardKey, 16, pbSendBuf);
     HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
@@ -3920,19 +4208,19 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), szTempchk);
 
     // dek子密钥
-    memset(szKeyData, 0, sizeof(szKeyData));
+    memset(KeyData_, 0, sizeof(KeyData_));
     HexUtil_BytesToHex(szTemp, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "F003");
     HexUtil_BytesToHex(szTemp + 16, pbKeyData + 4, 6);
     strcat_s(szTemp, sizeof(szTemp), "0F03");
-    strcat_s(szKeyData, sizeof(szKeyData), szTemp);
+    strcat_s(KeyData_, sizeof(KeyData_), szTemp);
     HexUtil_HexToBytes(pbSendBuf, szTemp, 32);
     TriDesEncrypt(pbKMUKey, pbSendBuf, 16, pbCardKey);
 
     TriDesEncrypt(pbCardKey, pbInit, 8, pbCkv);
     HexUtil_BytesToHex(szTempchk, pbCkv, 3);
 
-    TriDesEncrypt(pbCardKeyDekSk, pbCardKey, 16, pbSendBuf);
+    TriDesEncrypt(CardKeyDekSk_, pbCardKey, 16, pbSendBuf);
     HexUtil_BytesToHex(szKmuCipher, pbSendBuf, 16);
 
     strcat_s(szPutKeyBuf, sizeof(szPutKeyBuf), "8010");
@@ -3946,7 +4234,7 @@ uint32_t CREADER::dwPutKey(uint8_t bSafeLevel) {
 
     dwRet = dwAPDU((char *) pbSendBuf, pbRecvBuf, sizeof(pbRecvBuf));
     if (dwRet == 0x0)
-        P1P2++;
+        P1P2_++;
 
     return dwRet;
 }
