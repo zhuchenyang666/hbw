@@ -384,17 +384,12 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
         fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 0, cInfo, ErrTxt_);
         return iRetCode;
     }
-    if (iOutLen < 4 || static_cast<size_t>(iOutLen) >= sizeof(cOutData)) {
-        sprintf_s(cInfo, sizeof(cInfo), "APDU command Resp Data Status Exception!", pbCmd);
-        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, iRetCode, cInfo, ErrTxt_);
-
-        _snprintf_s(cInfo, sizeof(cInfo), _TRUNCATE, "Output data is [%s]", cOutData);
-        fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, iRetCode, cInfo, ErrTxt_);
-
-        sprintf_s(cInfo, sizeof(cInfo), "Execute reader [No %03llu] APDU command Exception!",
-                  static_cast<unsigned long long>(ChannelHandle_));
+    const size_t actualLen = strlen(cOutData);
+    if (iOutLen < 4 || iOutLen != actualLen) {
+        sprintf_s(cInfo, sizeof(cInfo), "Invalid APDU response length: callback reported %u, received %zu",
+                  iOutLen, actualLen);
         fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 2, cInfo, ErrTxt_);
-
+        strcpy_s(ErrTxt_, MAX_BUF_SIZE, cInfo);
         return 2;
     }
 
@@ -403,14 +398,14 @@ uint32_t CREADER::CardCommand(const char *pbCmd, char *pbResp, size_t respSize) 
 
     if (_strnicmp(pbCmd, "RESET", 5) != 0) {
         char cardStatus[1024]{};
-        uint8_t icWrite[1024]{};
-        uint32_t status = 0;
-
-        HexUtil_HexToBytes(icWrite, (&cOutData[iOutLen - 4]), 4);
-
-        cardStatus[0] = icWrite[1];
-        cardStatus[1] = icWrite[0];
-        memcpy(&status, &cardStatus, 2);
+        uint8_t sw[2]{};
+        if (HexUtil_HexToBytes(sw, &cOutData[iOutLen - 4], 4) != sizeof(sw) || (sw[0] == 0 && sw[1] == 0)) {
+            strcpy_s(cInfo, sizeof(cInfo), "Invalid APDU response status word");
+            fnWriteLog_(ChannelHandle_, NORMAL_LEVEL, __FUNCTION__, 2, cInfo, ErrTxt_);
+            strcpy_s(ErrTxt_, MAX_BUF_SIZE, cInfo);
+            return 2;
+        }
+        const uint32_t status = (static_cast<uint32_t>(sw[0]) << 8) | sw[1];
 
         if (status == 0x9000) {
             iRetCode = 0;
